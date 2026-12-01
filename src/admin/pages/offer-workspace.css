@@ -1,0 +1,27 @@
+.admin-shell:has(.offer-workspace) > :is(.admin-topbar, .admin-sidebar) { display: none; }
+.admin-main:has(.offer-workspace) { padding: clamp(1rem, 4vw, 3rem); }
+.offer-workspace { max-width: 82rem; margin: 0 auto; }
+.offer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid #dae1eb; padding-bottom: 1rem; }
+.offer-toolbar a { color: #a33b05; font-weight: 750; }
+.offer-toolbar h1 { font-size: clamp(1.7rem, 4vw, 2.6rem); line-height: 1.15; margin: .25rem 0 0; }
+.offer-workspace-links { display: flex; gap: .5rem 1.25rem; flex-wrap: wrap; margin: 1rem 0; }
+.offer-workspace-links a { color: #173c71; text-decoration: underline; }
+.offer-install-help { max-width: 14rem; font-size: .9rem; }
+.offer-install-help summary { cursor: pointer; font-weight: 650; }
+.offer-workspace-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); align-items: start; gap: 1rem; }
+.offer-form-card { background: white; border: 1px solid #dce4ef; border-radius: .9rem; padding: clamp(.85rem, 2vw, 1.5rem); }
+.offer-form-card h2 { font-size: 1.24rem; font-weight: 700; margin: 0 0 1rem; }
+.offer-form-card p { color: #526176; margin-top: .8rem; }
+.offer-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.offer-form-card label { display: grid; gap: .3rem; font-weight: 650; font-size: .9rem; }
+.offer-form-card :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 44px; padding: .45rem .55rem; background: white; border: 1px solid #bac7d6; border-radius: .4rem; color: #17243a; font-size: 1rem; }
+.offer-span { grid-column: 1 / -1; }
+.offer-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1rem; }
+.offer-error, .offer-success { border-radius: .55rem; padding: .7rem 1rem; margin: .75rem 0; }
+.offer-error { color: #8e1d10; background: #fff0ec; }
+.offer-success { color: #135b3c; background: #e8f6ee; }
+.offer-result-list { list-style: none; margin: .8rem 0 0; padding: 0; }
+.offer-result-list a { display: grid; gap: .2rem; padding: .7rem 0; border-bottom: 1px solid #dae1eb; color: #173c71; }
+.offer-result-list a span { color: #526176; font-size: .9rem; }
+@media (max-width: 950px) { .offer-workspace-grid { grid-template-columns: 1fr; } }
+@media (max-width: 420px) { .offer-fields { grid-template-columns: 1fr; } }

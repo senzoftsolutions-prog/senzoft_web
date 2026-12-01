@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { OfferLetter, type OfferLetterData } from "../../components/OfferLetter";
 import {
   ArrowRight,
   Bell,
@@ -1548,7 +1549,9 @@ export function CandidateOfferDetailPage() {
           <article className="candidate-card">
             <h2>{state.data.job_title}</h2>
             <CandidateStatus value={state.data.status} />
-            <p>{state.data.offer_details}</p>
+            {state.data.letter_terms && "compensation" in state.data.letter_terms
+              ? <OfferLetter letter={state.data.letter_terms as OfferLetterData} offerId={state.data.id} signedName={state.data.signed_name} />
+              : <p>{state.data.offer_details}</p>}
             <p>Accept by {state.data.expires_at ? formatDate(state.data.expires_at) : "the expiry date"}.</p>
             {state.data.signed_name && <p>Signed by {state.data.signed_name}{state.data.accepted_at ? ` on ${formatDate(state.data.accepted_at)}` : ""}</p>}
             {message && <p role="status">{message}</p>}

@@ -1,0 +1,10 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f4f6fa; color: #172034; font: 1rem/1.5 system-ui, sans-serif; padding: clamp(1rem, 4vw, 3rem); }
+button, input, textarea, select { font: inherit; }
+.offer-signin { width: min(100%, 28rem); margin: 5vh auto; background: white; border: 1px solid #dce4ef; border-radius: 1rem; padding: clamp(1.15rem, 5vw, 2rem); }
+.offer-signin img { display: block; width: 4rem; height: 4rem; }
+.offer-signin h1 { line-height: 1.15; font-size: clamp(1.6rem, 6vw, 2rem); }
+.offer-signin form { display: grid; gap: .85rem; margin: 1.25rem 0; }
+.offer-signin label { display: grid; gap: .25rem; font-weight: 650; }
+.offer-signin input { width: 100%; border: 1px solid #bac7d6; border-radius: .4rem; min-height: 44px; padding: .45rem .55rem; }
+.offer-toolbar-actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }

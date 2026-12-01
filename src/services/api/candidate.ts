@@ -162,6 +162,7 @@ export type CandidateOffer = {
   declined_at: string | null;
   joining_date: string | null;
   offer_details: string;
+  letter_terms: import("../../components/OfferLetter").OfferLetterData | Record<string, never>;
   signed_name: string;
 };
 export type CandidateJoining = {

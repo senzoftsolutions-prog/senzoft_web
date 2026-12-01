@@ -6,6 +6,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from applications.storage import missing_storage_configuration, vercel_blob_configured
+from applications.offer_terms import OfferPolicyView
 from notifications.email import transactional_email_health
 
 from blog.views import AdminBlogViewSet
@@ -67,6 +68,7 @@ urlpatterns = [
     path("api/v1/", include("consent.urls")),
     path("api/v1/admin/consent-overview/", AdminConsentOverviewView.as_view()),
     path("api/v1/admin/dashboard/", DashboardView.as_view(), name="admin-dashboard"),
+    path("api/v1/offer-policy/v1/", OfferPolicyView.as_view(), name="offer-policy-v1"),
     path("api/v1/admin/", include(router.urls)),
 ]
 

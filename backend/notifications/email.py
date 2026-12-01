@@ -400,8 +400,9 @@ def send_offer_notice(*, offer) -> int:
     from .models import Notification
 
     portal_url = _candidate_url(f"offers/{offer.public_id}")
+    role = offer.letter_terms.get("role") or offer.application.job.title
     message = (
-        f"We're pleased to offer you the {offer.application.job.title} role at Senzoft. "
+        f"We're pleased to offer you the {role} role at Senzoft. "
         "Sign in to review the offer terms and record your decision. If you accept, enter your full legal name to sign."
     )
     if offer.offer_details.strip():
@@ -415,7 +416,7 @@ def send_offer_notice(*, offer) -> int:
         payload={"title": "Offer issued", "message": message},
     )
     try:
-        sent = send_transactional_email(recipient=offer.candidate.email, recipient_name=offer.candidate.name, subject=f"Offer issued for {offer.application.job.title}", heading="Your offer is ready to review", message=message, action=("Review offer", portal_url))
+        sent = send_transactional_email(recipient=offer.candidate.email, recipient_name=offer.candidate.name, subject=f"Offer issued for {role}", heading="Your offer is ready to review", message=message, action=("Review offer", portal_url))
         notification.status = Notification.Status.SENT if sent else Notification.Status.FAILED
         notification.sent_at = timezone.now() if sent else None
     except Exception as exc:
