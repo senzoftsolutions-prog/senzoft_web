@@ -24,7 +24,7 @@ from careers.serializers import CandidateAdminSerializer, JobAdminSerializer
 from core.permissions import HasModuleRole, IsAdminPanelUser, IsSuperAdminRole
 from notifications.models import Notification
 from notifications.serializers import NotificationSerializer
-from notifications.email import send_application_attachment_notice, send_application_update, send_document_request_notice, send_interview_update, send_offer_notice
+from notifications.email import send_application_attachment_notice, send_application_update, send_document_request_notice, send_interview_update, send_offer_notice, send_transactional_email
 
 
 def model_serializer(model, excluded=()):
@@ -43,7 +43,7 @@ class ProtectedModelViewSet(viewsets.ModelViewSet):
     lookup_field = "public_id"
 
 
-class CandidateAdminViewSet(viewsets.ReadOnlyModelViewSet):
+class CandidateAdminViewSet(viewsets.ModelViewSet):
     serializer_class = CandidateAdminSerializer
     permission_classes = [HasModuleRole]
     allowed_roles = INTERVIEW_ROLES
@@ -79,6 +79,10 @@ class CandidateAdminViewSet(viewsets.ReadOnlyModelViewSet):
         url = private_document_url(request, document)
         write_audit(actor=request.user, action="CANDIDATE_RESUME_ACCESSED", entity="CandidateProfile", entity_id=candidate.public_id, metadata={"document_id": document.public_id})
         return Response({"download_url": url, "expires_in": 300, "file_name": document.file_name})
+
+    def perform_update(self, serializer):
+        candidate = serializer.save()
+        write_audit(actor=self.request.user, action="CANDIDATE_PROFILE_UPDATED", entity="Candidate", entity_id=candidate.public_id)
 
 
 class ApplicationAdminViewSet(ProtectedModelViewSet):
@@ -151,6 +155,14 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
             if interview_type == Interview.Type.HR
             else Application.Status.TECHNICAL_INTERVIEW
         )
+        active_statuses = {
+            Interview.Status.CREATED,
+            Interview.Status.READY,
+            Interview.Status.SCHEDULED,
+            Interview.Status.IN_PROGRESS,
+        }
+        if application.interviews.filter(interview_type=interview_type, status__in=active_statuses).exists():
+            raise serializers.ValidationError({"interview_type": "An active interview of this type already exists."})
         round_number = application.interviews.exclude(interview_type=Interview.Type.AI_SCREENING).count() + 1 if interview_type != Interview.Type.AI_SCREENING else 1
         status_changed = False
         try:
@@ -184,6 +196,8 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
                         "camera_required": True,
                         "duration_minutes": 10,
                     }
+                elif submitted.validated_data.get("meeting_link"):
+                    configuration = {"meeting_link": submitted.validated_data["meeting_link"]}
                 interview = Interview.objects.create(
                     application=application,
                     interview_type=interview_type,
@@ -290,6 +304,21 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         attachment.delete()
         write_audit(actor=request.user, action="APPLICATION_ATTACHMENT_REMOVED", entity="Application", entity_id=application.public_id, metadata={"attachment_id": str(attachment_id)})
         return Response(status=204)
+
+    @action(detail=True, methods=("post",), url_path="share-hr")
+    def share_hr(self, request, public_id=None):
+        application = self.get_object()
+        recipient = str(request.data.get("recipient", "")).strip()
+        if not recipient or "@" not in recipient:
+            raise serializers.ValidationError({"recipient": "Enter a valid HR email address."})
+        message = (
+            f"Candidate: {application.candidate.name}\nEmail: {application.candidate.email}\nPhone: {application.candidate.phone}\n"
+            f"Role: {application.job.title}\nApplication: {application.public_id}\nStatus: {application.get_current_status_display()}\n\n"
+            f"Recruitment note: {str(request.data.get('note', '')).strip()}"
+        )
+        sent = send_transactional_email(recipient=recipient, subject=f"Candidate review: {application.candidate.name} – {application.job.title}", heading="Candidate shared for HR review", message=message)
+        write_audit(actor=request.user, action="CANDIDATE_SHARED_WITH_HR", entity="Application", entity_id=application.public_id, metadata={"recipient": recipient})
+        return Response({"sent": bool(sent), "recipient": recipient})
 
 
 class InterviewAdminViewSet(ProtectedModelViewSet):
