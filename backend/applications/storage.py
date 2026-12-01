@@ -2,7 +2,9 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
+import re
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
@@ -13,7 +15,10 @@ from django.conf import settings
 from django.core import signing
 from django.urls import reverse
 from django.utils.http import content_disposition_header
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import APIException, ValidationError
+
+
+logger = logging.getLogger(__name__)
 
 
 STORAGE_ENVIRONMENT_VARIABLES = (
@@ -26,6 +31,11 @@ STORAGE_ENVIRONMENT_VARIABLES = (
 
 class StorageConfigurationError(RuntimeError):
     pass
+
+
+class PrivateDocumentStorageUnavailable(APIException):
+    status_code = 503
+    default_detail = "Document storage is temporarily unavailable. Please contact the recruitment team if the issue continues."
 
 
 def missing_storage_configuration():
@@ -185,6 +195,8 @@ class NeonStorageClient:
         try:
             return urlopen(request, timeout=15)
         except HTTPError as error:
+            if error.code == 404:
+                raise FileNotFoundError("Object storage could not find the requested file.") from error
             detail = error.read().decode(errors="replace")
             raise RuntimeError(f"Neon storage returned HTTP {error.code}: {detail[:300]}") from error
 
@@ -204,23 +216,52 @@ def storage_client():
 PREVIEW_TYPES = {"application/pdf", "image/jpeg", "image/png"}
 
 
-def private_document_url(request, document):
+def private_document_filename(document):
+    original = document.file_name.replace("\\", "/").rsplit("/", 1)[-1]
+    extension = Path(original).suffix.lower()
+    if not re.fullmatch(r"\.[a-z0-9]{1,8}", extension):
+        extension = ""
+    name = re.sub(r"[^\w .()-]", " ", document.candidate.name)
+    name = " ".join(name.split()).strip(" .")[:140] or "Candidate"
+    document_type = document.get_document_type_display()
+    return f"{name} - {document_type}{extension}"
+
+
+def private_document_access(request, document):
+    if document.upload_status == document.UploadStatus.PENDING:
+        raise ValidationError({"detail": "This document has not finished uploading."})
     preview = request.query_params.get("preview") == "1"
     if preview and document.mime_type not in PREVIEW_TYPES:
         raise ValidationError({"detail": "Preview is available for PDF, JPEG and PNG files. Download this file to open it."})
+    filename = private_document_filename(document)
+    missing_message = "The stored file is unavailable. Please ask the candidate to upload it again."
+    if request.user.role == "CANDIDATE":
+        missing_message = "The stored file is unavailable. Please upload it again."
     if is_local_key(document.storage_key):
+        if not local_storage_path(document.storage_key).is_file():
+            raise ValidationError({"detail": missing_message})
         token = signing.dumps(
             {"document_id": document.public_id, "preview": preview},
             salt="private-resume-download",
         )
-        return request.build_absolute_uri(reverse("private-resume-download", kwargs={"token": token}))
-    return storage_client().generate_presigned_url(
-        "get_object",
-        Params={
-            "Bucket": bucket_name(),
-            "Key": document.storage_key,
-            **({"ResponseContentType": document.mime_type} if preview else {}),
-            "ResponseContentDisposition": content_disposition_header(not preview, Path(document.file_name).name),
-        },
-        ExpiresIn=300,
-    )
+        url = request.build_absolute_uri(reverse("private-resume-download", kwargs={"token": token}))
+    else:
+        try:
+            client = storage_client()
+            client.head_object(Bucket=bucket_name(), Key=document.storage_key)
+            url = client.generate_presigned_url(
+                "get_object",
+                Params={
+                    "Bucket": bucket_name(),
+                    "Key": document.storage_key,
+                    **({"ResponseContentType": document.mime_type} if preview else {}),
+                    "ResponseContentDisposition": content_disposition_header(not preview, filename),
+                },
+                ExpiresIn=300,
+            )
+        except FileNotFoundError as exc:
+            raise ValidationError({"detail": missing_message}) from exc
+        except (StorageConfigurationError, RuntimeError, OSError) as exc:
+            logger.warning("Could not prepare private document %s for access", document.public_id)
+            raise PrivateDocumentStorageUnavailable() from exc
+    return {"download_url": url, "expires_in": 300, "file_name": filename}

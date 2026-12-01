@@ -1,5 +1,4 @@
 import logging
-from pathlib import Path
 
 from django.db import IntegrityError, transaction
 from django.conf import settings
@@ -10,12 +9,13 @@ from uuid import uuid4
 from rest_framework import generics, serializers, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
+from rest_framework.renderers import JSONRenderer
 from rest_framework.views import APIView
 
 from core.permissions import IsCandidate
 from .models import Application, BackgroundVerification, Document, Interview, Joining, Offer
 from .serializers import ApplicationSerializer, BackgroundVerificationSerializer, DocumentSerializer, InterviewSerializer, JoiningSerializer, OfferSerializer
-from .storage import StorageConfigurationError, bucket_name, delete_local_file, is_local_key, local_file_size, local_storage_path, missing_storage_configuration, private_document_url, PREVIEW_TYPES, save_local_file, storage_client
+from .storage import StorageConfigurationError, bucket_name, delete_local_file, is_local_key, local_file_size, local_storage_path, missing_storage_configuration, private_document_access, private_document_filename, PrivateDocumentStorageUnavailable, PREVIEW_TYPES, save_local_file, storage_client
 from notifications.email import send_application_submitted, send_application_update
 from audit.services import write_audit
 
@@ -91,7 +91,7 @@ class CandidateResumeUploadRequestView(APIView):
         except StorageConfigurationError as exc:
             document.delete()
             logger.error("Candidate resume storage is not configured: %s", exc)
-            raise serializers.ValidationError({"file": "Résumé storage is not configured for this deployment."}) from exc
+            raise PrivateDocumentStorageUnavailable() from exc
         except Exception as exc:
             document.delete()
             logger.exception("Could not create the candidate resume upload request")
@@ -139,8 +139,7 @@ class CandidateResumeView(APIView):
 
     def get(self, request):
         document = self._document(request)
-        url = private_document_url(request, document)
-        return Response({"download_url": url, "expires_in": 300})
+        return Response(private_document_access(request, document))
 
     def delete(self, request):
         profile = request.user.candidate_profile
@@ -185,11 +184,12 @@ class CandidateResumeObjectUploadView(APIView):
 class PrivateResumeDownloadView(APIView):
     permission_classes = []
     authentication_classes = []
+    renderer_classes = [JSONRenderer]
 
     def get(self, request, token):
         try:
             payload = signing.loads(token, salt="private-resume-download", max_age=300)
-            document = Document.objects.get(
+            document = Document.objects.select_related("candidate").get(
                 public_id=payload["document_id"],
                 upload_status__in=(Document.UploadStatus.UPLOADED, Document.UploadStatus.REVIEWED, Document.UploadStatus.REJECTED),
             )
@@ -198,13 +198,13 @@ class PrivateResumeDownloadView(APIView):
             response = FileResponse(
                 local_storage_path(document.storage_key).open("rb"),
                 as_attachment=not (payload.get("preview") and document.mime_type in PREVIEW_TYPES),
-                filename=Path(document.file_name).name,
+                filename=private_document_filename(document),
                 content_type=document.mime_type,
             )
             response["Cache-Control"] = "private, no-store"
             response["X-Content-Type-Options"] = "nosniff"
             return response
-        except (signing.BadSignature, signing.SignatureExpired, Document.DoesNotExist, KeyError, OSError):
+        except (signing.BadSignature, signing.SignatureExpired, Document.DoesNotExist, KeyError, OSError, ValueError):
             return Response({"detail": "This private document download link is invalid or expired."}, status=404)
 
 
@@ -274,7 +274,7 @@ class CandidateBgvDocumentUploadRequestView(APIView):
         except StorageConfigurationError as exc:
             document.delete()
             logger.error("Candidate BGV storage is not configured: %s", exc)
-            raise serializers.ValidationError({"file": "Document storage is not configured for this deployment."}) from exc
+            raise PrivateDocumentStorageUnavailable() from exc
         except Exception as exc:
             document.delete()
             logger.exception("Could not create the candidate BGV document upload request")
@@ -345,8 +345,7 @@ class CandidateBgvDocumentView(APIView):
         _, document = self._document(request, document_id)
         if document.upload_status == Document.UploadStatus.PENDING:
             return Response({"detail": "This upload is still pending."}, status=409)
-        url = private_document_url(request, document)
-        return Response({"download_url": url, "expires_in": 300})
+        return Response(private_document_access(request, document))
 
     def delete(self, request, document_id):
         bgv, document = self._document(request, document_id)
