@@ -69,6 +69,41 @@ class AdminAuthenticationTests(TestCase):
         self.assertEqual(rejected.status_code, 400)
         self.assertEqual(rejected.data["error"]["message"], "Too many incorrect attempts. Request a new code.")
 
+    @patch("accounts.verification.send_login_verification_code", return_value=1)
+    @patch("accounts.verification.secrets.randbelow", return_value=24680)
+    def test_registered_unverified_candidate_can_request_and_verify_a_new_code(self, _random, send):
+        client = APIClient()
+        request = client.post(
+            "/api/v1/auth/request-code/", {"email": self.candidate.email, "portal": "candidate"}, format="json",
+        )
+        self.assertEqual(request.status_code, 200)
+        self.assertEqual(send.call_args.kwargs["recipient"], self.candidate.email)
+        self.assertEqual(send.call_args.kwargs["code"], "024680")
+        self.candidate.refresh_from_db()
+        self.assertFalse(self.candidate.is_email_verified)
+        response = client.post(
+            "/api/v1/auth/verify-code/", {"challenge_id": request.data["challenge_id"], "code": "024680"}, format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.candidate.refresh_from_db()
+        self.assertTrue(self.candidate.is_email_verified)
+
+    @patch("accounts.verification.send_login_verification_code", return_value=0)
+    def test_zero_email_sends_returns_unavailable_and_keeps_previous_code(self, _send):
+        previous = LoginVerification.objects.create(
+            user=self.candidate, code_digest="test", expires_at=timezone.now() + timedelta(minutes=10),
+        )
+        LoginVerification.objects.filter(pk=previous.pk).update(created_at=timezone.now() - timedelta(minutes=2))
+        client = APIClient()
+        response = client.post(
+            "/api/v1/auth/request-code/", {"email": self.candidate.email, "portal": "candidate"}, format="json",
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data["error"]["code"], "EMAIL_DELIVERY_UNAVAILABLE")
+        self.assertEqual(LoginVerification.objects.filter(user=self.candidate).count(), 1)
+        previous.refresh_from_db()
+        self.assertIsNone(previous.consumed_at)
+
     @patch("accounts.views.issue_login_challenge")
     def test_verified_non_superuser_can_request_passwordless_code(self, issue_challenge):
         self.candidate.is_email_verified = True
