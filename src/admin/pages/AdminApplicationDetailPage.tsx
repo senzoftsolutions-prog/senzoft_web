@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, CalendarClock, Download } from "lucide-react";
-import { Link, useParams } from "react-router-dom";
-import { getAdminApplicationResume, getAdminRecord, runAdminAction, type AdminApplication } from "../../services/api/admin";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { deleteAdminApplication, getAdminApplicationResume, getAdminRecord, runAdminAction, type AdminApplication } from "../../services/api/admin";
 import { AdminState, ConfirmDialog, formatDate, label, StatusBadge } from "../AdminUI";
 
 const transitions: Record<string, string[]> = {
@@ -26,6 +26,8 @@ type ScheduleType = "AI_SCREENING" | "TECHNICAL";
 
 export default function AdminApplicationDetailPage() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [item, setItem] = useState<AdminApplication | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -138,9 +140,26 @@ export default function AdminApplicationDetailPage() {
               <div className="admin-card-header"><h2>Recruitment timeline</h2></div>
               <ol className="admin-timeline">{item.status_history.map((entry, index) => <li key={`${entry.timestamp}-${index}`}><span /><div><strong>{label(entry.new_status)}</strong><p>{formatDate(entry.timestamp)} · {entry.changed_by}</p>{entry.reason && <blockquote>{entry.reason}</blockquote>}</div></li>)}</ol>
             </section>
+            <section className="admin-card admin-card-full">
+              <div className="admin-card-header"><h2>Delete application</h2></div>
+              <p>Permanently remove this application from the admin and candidate portals.</p>
+              <button type="button" className="admin-btn admin-btn-danger-outline" onClick={() => setConfirmDelete(true)}>Delete application</button>
+            </section>
           </div>
         )}
       </AdminState>
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Permanently delete this application?"
+        description={`This will remove ${item?.candidate_name ?? "the candidate"}’s application for ${item?.job_title ?? "this role"}, including its history, interviews, and any offer. The candidate profile and uploaded documents will remain. This cannot be undone.`}
+        confirmLabel="Delete application"
+        destructive
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={async () => {
+          await deleteAdminApplication(id);
+          navigate("/admin/applications", { replace: true, state: { applicationDeleted: true } });
+        }}
+      />
       <ConfirmDialog open={Boolean(next)} title={`${next ? label(next) : "Update application"}?`} description="Django will validate this transition, email the candidate, and preserve the decision in the recruitment history." confirmLabel={next ? label(next) : "Confirm"} destructive={Boolean(next && ["REJECTED", "CANCELLED", "NO_SHOW", "OFFER_DECLINED"].includes(next))} requireReason={Boolean(next && ["REJECTED", "CANCELLED", "ON_HOLD", "NO_SHOW", "OFFER_DECLINED"].includes(next))} onClose={() => setNext(null)} onConfirm={async (reason) => { if (!next) return; await runAdminAction("applications", id, "transition", { status: next, reason }); await load(); }} />
     </div>
   );

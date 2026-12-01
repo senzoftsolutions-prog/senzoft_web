@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from accounts.models import User
 from accounts.serializers import AdminUserSerializer, UserRoleSerializer, UserStatusSerializer
-from applications.models import Application, ApplicationAttachment, BackgroundVerification, Document, Interview, Joining, Offer
+from applications.models import Application, ApplicationAttachment, BackgroundVerification, Document, Interview, InterviewResponse, Joining, Offer
 from applications.serializers import ApplicationAdminSerializer, ApplicationAttachmentSerializer, BackgroundVerificationAdminSerializer, DocumentAdminSerializer, InterviewAdminSerializer, InterviewScheduleSerializer, JoiningAdminSerializer, OfferAdminSerializer, TransitionSerializer
 from applications.storage import bucket_name, is_local_key, storage_client
 from django.core import signing
@@ -73,6 +73,28 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         if self.request.user.role == User.Role.HIRING_MANAGER:
             queryset = queryset.filter(hiring_manager=self.request.user)
         return queryset
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        application = Application.objects.select_for_update().filter(pk=instance.pk).first()
+        if application is None:
+            return
+
+        application_id = application.public_id
+        attachment_files = [attachment.file for attachment in application.attachments.all() if attachment.file]
+        # Candidate uploads stay on the candidate record when an application is removed.
+        application.documents.update(application=None)
+        application.notifications.all().delete()
+        application.status_history.all().delete()
+        Joining.objects.filter(application=application).delete()
+        Offer.objects.filter(application=application).delete()
+        BackgroundVerification.objects.filter(application=application).delete()
+        InterviewResponse.objects.filter(interview__application=application).delete()
+        application.interviews.all().delete()
+        application.delete()
+        write_audit(actor=self.request.user, action="APPLICATION_DELETED", entity="Application", entity_id=application_id)
+        for file in attachment_files:
+            transaction.on_commit(lambda file=file: file.delete(save=False), robust=True)
 
     @action(detail=True, methods=("post",))
     def transition(self, request, public_id=None):

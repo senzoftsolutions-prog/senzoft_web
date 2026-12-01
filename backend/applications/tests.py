@@ -11,8 +11,9 @@ from urllib.parse import urlsplit
 import tempfile
 
 from accounts.models import User
+from audit.models import AuditLog
 from careers.models import CandidateProfile, Job
-from .models import Application, ApplicationStatusHistory, BackgroundVerification, Document, Interview, Joining, Offer
+from .models import Application, ApplicationStatusHistory, BackgroundVerification, Document, Interview, InterviewQuestion, InterviewResponse, Joining, Offer
 from notifications.models import Notification
 
 
@@ -57,6 +58,38 @@ class RecruitmentFoundationTests(TestCase):
         self.assertEqual(application.status_history.count(), 1)
         with self.assertRaises(ValidationError):
             application.transition_to(Application.Status.JOINED, self.recruiter)
+
+    def test_admin_can_delete_application_with_related_records(self):
+        application = Application.objects.create(candidate=self.candidate, job=self.job)
+        application.transition_to(Application.Status.TALENT_REVIEW, self.superadmin)
+        interview = Interview.objects.create(application=application, interview_type=Interview.Type.TECHNICAL)
+        question = InterviewQuestion.objects.create(
+            interview=interview, sequence=1, question="Describe your experience.", category=InterviewQuestion.Category.EXPERIENCE,
+        )
+        InterviewResponse.objects.create(interview=interview, question_record=question, question=question.question)
+        offer = Offer.objects.create(application=application, candidate=self.candidate, created_by=self.superadmin, updated_by=self.superadmin)
+        Joining.objects.create(application=application, candidate=self.candidate, offer=offer, joining_date=timezone.localdate())
+        BackgroundVerification.objects.create(application=application, candidate=self.candidate)
+        Notification.objects.create(application=application, candidate=self.candidate, notification_type="APPLICATION_SUBMITTED", recipient=self.candidate.email)
+        document = self.add_uploaded_resume()
+        document.application = application
+        document.save(update_fields=["application"])
+
+        client = APIClient()
+        url = f"/api/v1/admin/applications/{application.public_id}/"
+        client.force_authenticate(self.candidate_user)
+        self.assertEqual(client.delete(url).status_code, 403)
+
+        client.force_authenticate(self.superadmin)
+        self.assertEqual(client.delete(url).status_code, 204)
+        self.assertEqual(client.get(url).status_code, 404)
+        self.assertFalse(InterviewResponse.objects.filter(interview=interview).exists())
+        self.assertFalse(Offer.objects.filter(pk=offer.pk).exists())
+        document.refresh_from_db()
+        self.assertIsNone(document.application_id)
+        self.assertEqual(document.candidate_id, self.candidate.pk)
+        self.assertTrue(AuditLog.objects.filter(action="APPLICATION_DELETED", entity_id=application.public_id).exists())
+        Application.objects.create(candidate=self.candidate, job=self.job)
 
     def test_candidate_can_only_read_own_application(self):
         application = Application.objects.create(candidate=self.candidate, job=self.job)
