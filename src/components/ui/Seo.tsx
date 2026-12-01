@@ -10,7 +10,7 @@ import {
   DEFAULT_SOCIAL_IMAGE_WIDTH,
   DEFAULT_SOCIAL_IMAGE,
   isNoIndexPath,
-  organizationSchema,
+  homePageSchemas,
   SITE_NAME,
 } from "../../seo/seo";
 
@@ -83,7 +83,7 @@ export function Seo({
     setLink('link[rel="canonical"]', { rel: "canonical", href: canonicalUrl });
 
     document.head.querySelectorAll('script[data-seo-jsonld="true"]').forEach((node) => node.remove());
-    const schemas: StructuredData[] = [organizationSchema()];
+    const schemas: StructuredData[] = canonicalPath(pathname) === "/" ? homePageSchemas() : [];
     const breadcrumbs = buildBreadcrumbs(canonical ?? pathname);
     if (breadcrumbs.length > 1) schemas.push(breadcrumbSchema(breadcrumbs));
     if (structuredData) schemas.push(...(Array.isArray(structuredData) ? structuredData : [structuredData]));

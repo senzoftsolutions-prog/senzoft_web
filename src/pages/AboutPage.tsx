@@ -1,3 +1,4 @@
+import { BRAND_PAGE_METADATA } from "../seo/seo";
 import { Link } from "react-router-dom";
 import { DeliveryJourney } from "../components/sections/DeliveryJourney";
 import { CompanyOverview } from "../components/sections/CompanyOverview";
@@ -39,10 +40,7 @@ const values = [
 export default function AboutPage() {
   return (
     <>
-      <Seo
-        title="About SENZOFT"
-        description="Learn about SENZOFT Software Solutions Private Limited."
-      />
+      <Seo {...BRAND_PAGE_METADATA.about} />
       <PageHero
         eyebrow="About SENZOFT"
         title="Built to turn ideas into meaningful impact."

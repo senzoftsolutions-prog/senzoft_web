@@ -1,3 +1,5 @@
+import { companyLegalName } from "../content/company";
+import { HOME_DESCRIPTION, HOME_TITLE } from "../seo/seo";
 import { ArrowRight, ArrowUpRight, CheckCircle2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { CapabilityExplorer } from "../components/sections/CapabilityExplorer";
@@ -17,9 +19,9 @@ const proofPrinciples = [
 
 export default function HomePage() {
   return <>
-    <Seo title="SENZOFT | Technology built around business outcomes" description="SENZOFT connects strategy, engineering, data, cloud and operations to create useful, lasting business change." />
+    <Seo title={HOME_TITLE} description={HOME_DESCRIPTION} />
     <section className="reference-hero"><div className="container-shell reference-hero-inner"><div className="reference-hero-content">
-      <div className="reference-hero-copy"><span className="reference-kicker">Ideas to impact</span><h1>Technology that moves <span>business forward.</span></h1><p>We connect business context with engineering, data, cloud and operations to build useful change that lasts.</p><div className="reference-hero-actions"><Link to="/services" className="btn btn-dark">Explore services <ArrowUpRight size={17}/></Link><Link to="/contact" className="btn btn-outline light">Talk to our team <ArrowRight size={17}/></Link></div></div>
+      <div className="reference-hero-copy"><span className="reference-kicker">Ideas to impact</span><h1>Technology that moves <span>business forward.</span></h1><p>{companyLegalName} helps organizations build and modernize software through engineering, cloud, data and managed IT services.</p><div className="reference-hero-actions"><Link to="/services" className="btn btn-dark">Explore services <ArrowUpRight size={17}/></Link><Link to="/contact" className="btn btn-outline light">Talk to our team <ArrowRight size={17}/></Link></div></div>
       <VideoPanel clip="digital" className="reference-home-video" />
     </div></div></section>
 

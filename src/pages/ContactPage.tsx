@@ -1,3 +1,4 @@
+import { BRAND_PAGE_METADATA } from "../seo/seo";
 import { FormEvent, useMemo, useState } from "react";
 import { Mail, MapPin, Phone, Send } from "lucide-react";
 import { toast } from "sonner";
@@ -5,7 +6,7 @@ import { PageHero } from "../components/ui/PageHero";
 import { Seo } from "../components/ui/Seo";
 import { submitContactForm } from "../services/api";
 import type { ContactSubmission } from "../types";
-import { companyAddress, companyEmail, companyPhone, companyPhoneHref } from "../content/company";
+import { companyAddress, companyEmail, companyGoogleProfile, companyPhone, companyPhoneHref } from "../content/company";
 import {
   COUNTRY_OPTIONS,
   type ContactFormErrors,
@@ -96,10 +97,7 @@ export default function ContactPage() {
 
   return (
     <>
-      <Seo
-        title="Contact | SENZOFT"
-        description="Talk to SENZOFT about your technology goals."
-      />
+      <Seo {...BRAND_PAGE_METADATA.contact} />
       <div className="contact-page">
         <PageHero
           eyebrow="Contact"
@@ -127,6 +125,7 @@ export default function ContactPage() {
                 <MapPin className="text-brand-orange" aria-hidden="true" />
                 <span>{companyAddress.line1}<br />{companyAddress.line2}<br />{companyAddress.line3}</span>
               </address>
+              <a href={companyGoogleProfile} target="_blank" rel="noreferrer">Find SENZOFT on Google</a>
             </div>
             <form onSubmit={submit} className="reference-contact-form" noValidate>
               <label className={errors.name ? "has-error" : ""}>
