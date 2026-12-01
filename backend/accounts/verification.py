@@ -66,12 +66,20 @@ def issue_login_challenge(user: User, *, enforce_cooldown: bool = False) -> Logi
     challenge.code_digest = _digest(challenge.id, code)
     challenge.save(update_fields=("code_digest",))
     try:
-        send_login_verification_code(
+        if not settings.DEBUG and settings.EMAIL_BACKEND in {
+            "django.core.mail.backends.console.EmailBackend",
+            "django.core.mail.backends.dummy.EmailBackend",
+            "django.core.mail.backends.filebased.EmailBackend",
+        } and settings.EMAIL_PROVIDER != "zeptomail_api":
+            raise RuntimeError("Verification email delivery is disabled by the configured email backend.")
+        sent = send_login_verification_code(
             recipient=user.email,
             recipient_name=user.get_full_name().strip() or user.first_name.strip() or user.username,
             code=code,
             expires_minutes=CODE_TTL_MINUTES,
         )
+        if not sent:
+            raise RuntimeError("The email provider did not accept the verification message.")
     except Exception as exc:
         logger.exception("Verification email delivery failed for user %s", user.pk)
         raise EmailDeliveryUnavailable() from exc

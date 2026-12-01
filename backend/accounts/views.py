@@ -45,7 +45,7 @@ class VerifyLoginCodeView(APIView):
 
 
 class RequestLoginCodeView(APIView):
-    """Passwordless sign-in for previously verified, non-superuser accounts."""
+    """Email-code sign-in for candidates and verified staff accounts."""
 
     authentication_classes = []
     permission_classes = [permissions.AllowAny]
@@ -61,8 +61,6 @@ class RequestLoginCodeView(APIView):
         if portal == "candidate":
             if not user or user.is_superuser or user.role != User.Role.CANDIDATE:
                 raise ValidationError({"email": "This candidate account doesn't exist. Create a new account."})
-            if not user.is_email_verified:
-                raise ValidationError({"email": "This candidate account has not been verified. Please complete registration."})
         elif not user or user.is_superuser or user.role == User.Role.SUPER_ADMIN or not user.is_email_verified:
             raise ValidationError({"email": "OTP sign-in is unavailable for this account. Use first-time or Super Admin sign-in."})
         if (portal == "candidate") != (user.role == User.Role.CANDIDATE):
