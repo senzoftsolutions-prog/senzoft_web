@@ -100,9 +100,9 @@ export default function AdminApplicationDetailPage() {
       const filters = { "application__public_id": id };
       const [application, interviewPage, documentPage, offerPage] = await Promise.all([
         getAdminRecord<AdminApplication>("applications", id),
-        getAdminResource<AdminInterview>("interviews", filters),
+        getAdminResource<AdminInterview>("interviews", { ...filters, compact: 1 }),
         getAdminResource<AdminDocument>("documents", filters),
-        getAdminResource<{ id: string }>("offers", filters),
+        getAdminResource<{ id: string }>("offers", { ...filters, page_size: 1 }),
       ]);
       setItem(application);
       setInterviews(interviewPage.results);

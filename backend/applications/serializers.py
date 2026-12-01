@@ -1,9 +1,25 @@
 from django.db import transaction
+from django.db.models import Prefetch
 from django.utils import timezone
 from rest_framework import serializers
 
 from careers.models import Job
 from .models import Application, ApplicationAttachment, ApplicationStatusHistory, BackgroundVerification, Document, IntegrityEvent, Interview, InterviewEvaluation, InterviewQuestion, InterviewResponse, Joining, Offer
+
+
+def with_application_details(queryset, *, candidate_visible=False):
+    attachments = ApplicationAttachment.objects.select_related("uploaded_by")
+    queryset = queryset.select_related("candidate", "job").prefetch_related(
+        Prefetch("status_history", queryset=ApplicationStatusHistory.objects.select_related("changed_by")),
+    )
+    if candidate_visible:
+        return queryset.prefetch_related(
+            Prefetch("attachments", queryset=attachments.filter(visible_to_candidate=True), to_attr="visible_attachments"),
+            Prefetch("interviews", queryset=Interview.objects.order_by("scheduled_at", "created_at"), to_attr="ordered_interviews"),
+        )
+    return queryset.select_related("recruiter", "hiring_manager").prefetch_related(
+        Prefetch("attachments", queryset=attachments),
+    )
 
 
 class StatusHistorySerializer(serializers.ModelSerializer):
@@ -52,11 +68,18 @@ class ApplicationSerializer(serializers.ModelSerializer):
     interviews = serializers.SerializerMethodField()
 
     def get_attachments(self, obj):
-        visible = obj.attachments.filter(visible_to_candidate=True)
+        visible = getattr(obj, "visible_attachments", None)
+        if visible is None:
+            visible = obj.attachments.filter(visible_to_candidate=True).select_related("uploaded_by")
         return ApplicationAttachmentSerializer(visible, many=True, context=self.context).data
 
     def get_latest_interview(self, obj):
-        interview = obj.interviews.order_by("-updated_at").first()
+        interviews = getattr(obj, "ordered_interviews", None)
+        interview = (
+            obj.interviews.order_by("-updated_at").first()
+            if interviews is None
+            else max(interviews, key=lambda item: item.updated_at, default=None)
+        )
         if not interview:
             return None
         return {
@@ -68,7 +91,10 @@ class ApplicationSerializer(serializers.ModelSerializer):
         }
 
     def get_interviews(self, obj):
-        return InterviewSerializer(obj.interviews.order_by("scheduled_at", "created_at"), many=True, context=self.context).data
+        interviews = getattr(obj, "ordered_interviews", None)
+        if interviews is None:
+            interviews = obj.interviews.order_by("scheduled_at", "created_at")
+        return InterviewSerializer(interviews, many=True, context=self.context).data
 
     class Meta:
         model = Application
@@ -269,6 +295,14 @@ class InterviewAdminSerializer(serializers.ModelSerializer):
     class Meta:
         model = Interview
         fields = ("id", "application_id", "candidate_id", "candidate_name", "job_id", "job_title", "interview_type", "status", "scheduled_at", "started_at", "completed_at", "expires_at", "interviewer", "interviewer_name", "configuration", "questions", "responses", "integrity_events", "evaluation_summary", "final_result", "result", "notes", "created_at", "updated_at")
+
+
+class InterviewAdminSummarySerializer(InterviewAdminSerializer):
+    class Meta(InterviewAdminSerializer.Meta):
+        fields = (
+            "id", "application_id", "candidate_id", "candidate_name", "job_id", "job_title",
+            "interview_type", "status", "scheduled_at", "interviewer_name", "configuration",
+        )
 
 
 class DocumentAdminSerializer(serializers.ModelSerializer):

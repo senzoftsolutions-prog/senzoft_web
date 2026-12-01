@@ -4,9 +4,9 @@ import { Link } from "react-router-dom";
 import { useEffectsPaused } from "../ui/MotionPreferences";
 
 const CTA_SLIDES = [
-  { title: "Software Engineering", image: "/media/cta-software-engineering-v2.png", alt: "Experienced software engineers reviewing application architecture and code in a professional technology studio" },
+  { title: "Software Engineering", image: "/media/cta-software-engineering-v2.webp", alt: "Experienced software engineers reviewing application architecture and code in a professional technology studio" },
   { title: "AI & Data", image: "/media/cta-ai-data-professionals.webp", alt: "Data specialists reviewing analytics and connected data workflows in a professional office" },
-  { title: "Cloud & Infrastructure", image: "/media/cta-cloud-infrastructure.png", alt: "An abstract resilient cloud infrastructure architecture" },
+  { title: "Cloud & Infrastructure", image: "/media/cta-cloud-infrastructure.webp", alt: "An abstract resilient cloud infrastructure architecture" },
 ] as const;
 const SLIDE_DURATION = 2200;
 
@@ -19,9 +19,10 @@ export function CTA() {
   const selectSlide = useCallback((index: number) => setActiveSlide((index + CTA_SLIDES.length) % CTA_SLIDES.length), []);
 
   useEffect(() => {
+    if (!visible || reducedMotion) return;
     const image = new Image();
     image.src = CTA_SLIDES[(activeSlide + 1) % CTA_SLIDES.length].image;
-  }, [activeSlide]);
+  }, [activeSlide, reducedMotion, visible]);
   useEffect(() => {
     if (!cardRef.current) return;
     const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: .25 });
@@ -50,7 +51,7 @@ export function CTA() {
       </div>
       <div className="cta-visual" role="group" aria-roledescription="carousel" aria-label="SENZOFT capabilities">
         <div className="cta-slides" aria-live="polite">
-          {CTA_SLIDES.map((slide, index) => <figure className={`cta-slide ${index === activeSlide ? "is-active" : ""}`} aria-hidden={index !== activeSlide} key={slide.title}><img src={slide.image} alt={index === activeSlide ? slide.alt : ""} width="960" height="720" loading={index === 0 ? "eager" : "lazy"} decoding="async" /></figure>)}
+          {CTA_SLIDES.map((slide, index) => <figure className={`cta-slide ${index === activeSlide ? "is-active" : ""}`} aria-hidden={index !== activeSlide} key={slide.title}><img src={slide.image} alt={index === activeSlide ? slide.alt : ""} width="960" height="720" loading="lazy" decoding="async" /></figure>)}
           <div className="cta-slide-label"><span>0{activeSlide + 1}</span><strong>{CTA_SLIDES[activeSlide].title}</strong></div>
         </div>
         <div className="cta-indicators" aria-label="Choose capability image">{CTA_SLIDES.map((slide, index) => <button type="button" aria-label={`Show ${slide.title}`} aria-current={index === activeSlide ? "true" : undefined} onClick={() => selectSlide(index)} key={slide.title}><span/><i /></button>)}</div>

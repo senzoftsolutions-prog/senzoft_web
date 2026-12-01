@@ -14,7 +14,7 @@ from .hrms_bridge import HRMSBridgeError, list_hrms_jobs, submit_hrms_applicatio
 
 from core.permissions import IsCandidate, IsRecruitmentStaff
 from audit.services import write_audit
-from applications.serializers import ApplicationSerializer
+from applications.serializers import ApplicationSerializer, with_application_details
 from .models import CandidateProfile, ContactEnquiry, Job
 from applications.models import Application, Document
 from applications.storage import bucket_name, storage_client
@@ -298,7 +298,7 @@ class CandidateDashboardView(APIView):
 
         profile = request.user.candidate_profile
         applications = Application.objects.filter(candidate=profile)
-        latest = applications.select_related("job", "candidate").prefetch_related("status_history").order_by("-updated_at").first()
+        latest = with_application_details(applications, candidate_visible=True).order_by("-updated_at").first()
         next_interview = Interview.objects.filter(application__candidate=profile, status__in=[Interview.Status.CREATED, Interview.Status.READY, Interview.Status.SCHEDULED], scheduled_at__gte=timezone.now()).select_related("application__job").order_by("scheduled_at").first()
         bgv = BackgroundVerification.objects.filter(candidate=profile).select_related("application__job").order_by("-updated_at").first()
         profile_values = [profile.name, profile.email, profile.phone, profile.location,
