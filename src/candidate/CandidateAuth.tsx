@@ -16,7 +16,16 @@ export function CandidateAuthProvider({ children }: { children: ReactNode }) {
   };
   useEffect(() => { void restore(); }, []);
   const login = (email: string) => requestLoginCode(email, "candidate");
-  const verify = async (challengeId: string, code: string) => { await verifyLoginCode(challengeId, code); const response = await getCurrentUser(); if (response.data.role !== "CANDIDATE") { signOut(); throw new Error("This account does not have candidate portal access."); } setUser(response.data); };
+  const verify = async (challengeId: string, code: string) => {
+    const verified = await verifyLoginCode(challengeId, code);
+    const candidate = verified.user ?? (await getCurrentUser()).data;
+    if (candidate.role !== "CANDIDATE") {
+      signOut();
+      throw new Error("This account does not have candidate portal access.");
+    }
+    setUser(candidate);
+    setLoading(false);
+  };
   const logout = () => { signOut(); setUser(null); };
   return <CandidateAuthContext.Provider value={{ user, loading, login, verify, logout, restore }}>{children}</CandidateAuthContext.Provider>;
 }
