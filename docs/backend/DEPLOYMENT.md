@@ -72,13 +72,7 @@ All four `AWS_*` values are required. `/health/` reports a degraded status until
 ### ZeptoMail
 
 ```dotenv
-EMAIL_PROVIDER=zeptomail
-EMAIL_HOST=smtp.zeptomail.in
-EMAIL_PORT=587
-EMAIL_HOST_USER=emailapikey
-EMAIL_HOST_PASSWORD=<ZeptoMail SMTP password>
-EMAIL_USE_TLS=true
-EMAIL_USE_SSL=false
+EMAIL_PROVIDER=zeptomail_api
 DEFAULT_FROM_EMAIL=Senzoft Software Solutions <careers@senzoft.com>
 EMAIL_LOGO_URL=https://www.senzoft.com/media/senzoftweblogo-transparent.png
 ZEPTOMAIL_API_URL=https://cpaas.zoho.in/v1.1/email
