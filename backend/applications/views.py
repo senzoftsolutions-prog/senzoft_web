@@ -15,7 +15,7 @@ from rest_framework.views import APIView
 from core.permissions import IsCandidate
 from .models import Application, BackgroundVerification, Document, Interview, Joining, Offer
 from .serializers import ApplicationSerializer, BackgroundVerificationSerializer, DocumentSerializer, InterviewSerializer, JoiningSerializer, OfferSerializer
-from .storage import StorageConfigurationError, bucket_name, delete_local_file, is_local_key, local_file_size, local_storage_path, missing_storage_configuration, private_document_access, private_document_filename, PrivateDocumentStorageUnavailable, PREVIEW_TYPES, save_local_file, storage_client
+from .storage import StorageConfigurationError, bucket_name, delete_document_file, document_size, is_local_key, local_storage_path, missing_storage_configuration, private_document_access, private_document_filename, PrivateDocumentStorageUnavailable, PREVIEW_TYPES, request_blob_upload, save_local_file, storage_client, vercel_blob_configured
 from notifications.email import send_application_submitted, send_application_update
 from audit.services import write_audit
 
@@ -77,11 +77,13 @@ class CandidateResumeUploadRequestView(APIView):
         profile = request.user.candidate_profile
         key = f"candidates/{profile.public_id}/resumes/{uuid4().hex}{suffix}"
         document = Document.objects.create(candidate=profile, document_type=Document.Type.RESUME, file_name=file_name[:255], file_size=file_size, mime_type=mime_type, storage_key=key)
-        if missing_storage_configuration() and settings.DEBUG:
+        if not vercel_blob_configured() and missing_storage_configuration() and settings.DEBUG:
             document.storage_key = f"local:{key}"
             document.save(update_fields=("storage_key", "updated_at"))
             return Response({"document_id": document.public_id, "upload_mode": "api", "upload_url": "", "upload_fields": {}, "expires_in": 600})
         try:
+            if vercel_blob_configured():
+                return Response(request_blob_upload(document))
             upload = storage_client().generate_presigned_post(
                 Bucket=bucket_name(), Key=key,
                 Fields={"Content-Type": mime_type},
@@ -113,10 +115,9 @@ class CandidateResumeView(APIView):
         profile = request.user.candidate_profile
         document = self._document(request, request.data.get("document_id"))
         try:
-            stored = {"ContentLength": local_file_size(document.storage_key)} if is_local_key(document.storage_key) else storage_client().head_object(Bucket=bucket_name(), Key=document.storage_key)
+            actual_size = document_size(document.storage_key)
         except Exception as exc:
             raise serializers.ValidationError({"resume": "The uploaded résumé could not be verified."}) from exc
-        actual_size = int(stored.get("ContentLength", 0))
         if actual_size < 1 or actual_size > 10 * 1024 * 1024:
             raise serializers.ValidationError({"resume": "The uploaded résumé has an invalid size."})
         old_id = profile.resume_metadata.get("document_id")
@@ -131,8 +132,7 @@ class CandidateResumeView(APIView):
             old = Document.objects.filter(candidate=profile, public_id=old_id).first()
             if old and not Application.objects.filter(resume_version__document_id=old.public_id).exists():
                 try:
-                    if is_local_key(old.storage_key): delete_local_file(old.storage_key)
-                    else: storage_client().delete_object(Bucket=bucket_name(), Key=old.storage_key)
+                    delete_document_file(old.storage_key)
                 except Exception: pass
                 old.delete()
         return Response(profile.resume_metadata)
@@ -147,8 +147,7 @@ class CandidateResumeView(APIView):
         if Application.objects.filter(resume_version__document_id=document.public_id).exists():
             raise serializers.ValidationError({"resume": "This resume is attached to a submitted application and cannot be deleted."})
         try:
-            if is_local_key(document.storage_key): delete_local_file(document.storage_key)
-            else: storage_client().delete_object(Bucket=bucket_name(), Key=document.storage_key)
+            delete_document_file(document.storage_key)
         except Exception: pass
         document.delete()
         profile.resume_metadata = {}
@@ -261,11 +260,13 @@ class CandidateBgvDocumentUploadRequestView(APIView):
             candidate=bgv.candidate, application=bgv.application, document_type=document_type,
             file_name=file_name[:255], file_size=file_size, mime_type=mime_type, storage_key=key,
         )
-        if missing_storage_configuration() and settings.DEBUG:
+        if not vercel_blob_configured() and missing_storage_configuration() and settings.DEBUG:
             document.storage_key = f"local:{key}"
             document.save(update_fields=("storage_key", "updated_at"))
             return Response({"document_id": document.public_id, "upload_mode": "api", "upload_url": "", "upload_fields": {}, "expires_in": 600})
         try:
+            if vercel_blob_configured():
+                return Response(request_blob_upload(document))
             upload = storage_client().generate_presigned_post(
                 Bucket=bucket_name(), Key=key, Fields={"Content-Type": mime_type},
                 Conditions=[{"Content-Type": mime_type}, ["content-length-range", 1, 10 * 1024 * 1024]],
@@ -312,10 +313,9 @@ class CandidateBgvDocumentCompleteView(APIView):
             public_id=request.data.get("document_id"), upload_status=Document.UploadStatus.PENDING,
         )
         try:
-            stored = {"ContentLength": local_file_size(document.storage_key)} if is_local_key(document.storage_key) else storage_client().head_object(Bucket=bucket_name(), Key=document.storage_key)
+            actual_size = document_size(document.storage_key)
         except Exception as exc:
             raise serializers.ValidationError({"file": "The uploaded document could not be verified."}) from exc
-        actual_size = int(stored.get("ContentLength", 0))
         if actual_size < 1 or actual_size > 10 * 1024 * 1024:
             raise serializers.ValidationError({"file": "The uploaded document has an invalid size."})
         document.file_size = actual_size
@@ -352,10 +352,7 @@ class CandidateBgvDocumentView(APIView):
         if bgv.status == BackgroundVerification.Status.COMPLETED:
             raise PermissionDenied("Completed verification documents cannot be removed.")
         try:
-            if is_local_key(document.storage_key):
-                delete_local_file(document.storage_key)
-            else:
-                storage_client().delete_object(Bucket=bucket_name(), Key=document.storage_key)
+            delete_document_file(document.storage_key)
         except Exception:
             pass
         document.delete()

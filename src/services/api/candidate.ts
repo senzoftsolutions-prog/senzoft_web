@@ -282,7 +282,7 @@ export type ResumeUploadRequest = {
   upload_url: string;
   upload_fields: Record<string, string>;
   expires_in: number;
-  upload_mode?: "presigned" | "api";
+  upload_mode?: "presigned" | "api" | "blob";
 };
 export const requestResumeUpload = (file: File) =>
   apiRequest<ResumeUploadRequest>("candidates/me/resume/upload-request/", {
@@ -293,10 +293,23 @@ export const requestResumeUpload = (file: File) =>
       mime_type: file.type,
     }),
   });
+async function uploadPrivateBlob(request: ResumeUploadRequest, file: File) {
+  const response = await fetch(request.upload_url, {
+    method: "PUT",
+    headers: request.upload_fields,
+    body: file,
+  });
+  if (!response.ok) throw new Error("The file could not be uploaded. Please try again.");
+}
+
 export const uploadResumeObject = async (
   request: ResumeUploadRequest,
   file: File,
 ) => {
+  if (request.upload_mode === "blob") {
+    await uploadPrivateBlob(request, file);
+    return;
+  }
   const body = new FormData();
   if (request.upload_mode === "api") {
     body.append("document_id", request.document_id);
@@ -354,6 +367,10 @@ export const requestBgvDocumentUpload = (
     },
   );
 export const uploadBgvDocumentObject = async (request: ResumeUploadRequest, file: File) => {
+  if (request.upload_mode === "blob") {
+    await uploadPrivateBlob(request, file);
+    return;
+  }
   const body = new FormData();
   if (request.upload_mode === "api") {
     body.append("document_id", request.document_id);

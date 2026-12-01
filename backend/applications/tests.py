@@ -197,7 +197,6 @@ class RecruitmentFoundationTests(TestCase):
         bgv = BackgroundVerification.objects.create(candidate=self.candidate, application=application)
         storage = MagicMock()
         storage.generate_presigned_post.return_value = {"url": "https://storage.example/upload", "fields": {"key": "test"}}
-        storage.head_object.return_value = {"ContentLength": 1024}
         storage_client.return_value = storage
         client = APIClient()
         client.force_authenticate(self.candidate_user)
@@ -208,7 +207,9 @@ class RecruitmentFoundationTests(TestCase):
         bgv.save(update_fields=("status", "updated_at"))
         requested = client.post("/api/v1/candidates/me/bgv-documents/upload-request/", payload, format="json")
         self.assertEqual(requested.status_code, 200)
-        completed = client.post("/api/v1/candidates/me/bgv-documents/complete/", {"document_id": requested.data["document_id"]}, format="json")
+        with patch("applications.storage.storage_client", return_value=storage):
+            storage.head_object.return_value = {"ContentLength": 1024}
+            completed = client.post("/api/v1/candidates/me/bgv-documents/complete/", {"document_id": requested.data["document_id"]}, format="json")
         self.assertEqual(completed.status_code, 200)
         self.assertEqual(client.get("/api/v1/candidates/me/documents/").data["count"], 1)
 
@@ -217,16 +218,44 @@ class RecruitmentFoundationTests(TestCase):
     def test_candidate_resume_upload_request_and_completion(self, storage_client, _missing_storage):
         storage = MagicMock()
         storage.generate_presigned_post.return_value = {"url": "https://storage.example/upload", "fields": {"key": "test"}}
-        storage.head_object.return_value = {"ContentLength": 512}
         storage_client.return_value = storage
         client = APIClient()
         client.force_authenticate(self.candidate_user)
         requested = client.post("/api/v1/candidates/me/resume/upload-request/", {"file_name": "resume.pdf", "file_size": 512, "mime_type": "application/pdf"}, format="json")
         self.assertEqual(requested.status_code, 200)
-        completed = client.post("/api/v1/candidates/me/resume/complete/", {"document_id": requested.data["document_id"]}, format="json")
+        with patch("applications.storage.storage_client", return_value=storage):
+            storage.head_object.return_value = {"ContentLength": 512}
+            completed = client.post("/api/v1/candidates/me/resume/complete/", {"document_id": requested.data["document_id"]}, format="json")
         self.assertEqual(completed.status_code, 200)
         self.candidate.refresh_from_db()
         self.assertEqual(self.candidate.resume_metadata["file_name"], "resume.pdf")
+
+    @patch("applications.views.vercel_blob_configured", return_value=True)
+    @patch("applications.storage._blob_api", return_value={"size": 512})
+    @patch("applications.storage._signed_blob_url", return_value="https://storage.example/signed")
+    def test_private_blob_resume_upload_and_named_download(self, signed_url, _blob_api, _configured):
+        client = APIClient()
+        client.force_authenticate(self.candidate_user)
+        requested = client.post("/api/v1/candidates/me/resume/upload-request/", {
+            "file_name": "resume.pdf", "file_size": 512, "mime_type": "application/pdf",
+        }, format="json")
+        self.assertEqual(requested.status_code, 200)
+        self.assertEqual(requested.data["upload_mode"], "blob")
+        self.assertEqual(requested.data["upload_fields"]["x-vercel-blob-access"], "private")
+        document = Document.objects.get(public_id=requested.data["document_id"])
+        self.assertTrue(document.storage_key.startswith("vercel-blob:"))
+        key = document.storage_key.removeprefix("vercel-blob:")
+        signed_url.assert_called_once_with(key, "put", 600, "application/pdf", 512)
+
+        completed = client.post("/api/v1/candidates/me/resume/complete/", {
+            "document_id": document.public_id,
+        }, format="json")
+        self.assertEqual(completed.status_code, 200)
+        download = client.get("/api/v1/candidates/me/resume/download/")
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(download.data["download_mode"], "blob")
+        self.assertEqual(download.data["file_name"], "Candidate - Resume.pdf")
+        signed_url.assert_called_with(key, "get", 300)
 
     @patch("applications.views.missing_storage_configuration", return_value=[])
     @patch("applications.views.storage_client")
