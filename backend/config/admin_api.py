@@ -14,7 +14,7 @@ from accounts.models import User
 from accounts.serializers import AdminUserSerializer, UserRoleSerializer, UserStatusSerializer
 from applications.models import Application, ApplicationAttachment, BackgroundVerification, Document, Interview, InterviewResponse, Joining, Offer
 from applications.serializers import ApplicationAdminSerializer, ApplicationAttachmentSerializer, BackgroundVerificationAdminSerializer, DocumentAdminSerializer, InterviewAdminSerializer, InterviewScheduleSerializer, JoiningAdminSerializer, OfferAdminSerializer, TransitionSerializer
-from applications.storage import private_document_url
+from applications.storage import private_document_access
 from django.conf import settings
 from audit.services import write_audit
 from audit.models import AuditLog
@@ -76,9 +76,9 @@ class CandidateAdminViewSet(viewsets.ModelViewSet):
             ).order_by("-uploaded_at").first()
         if not document:
             return Response({"detail": "No résumé is available for this candidate."}, status=404)
-        url = private_document_url(request, document)
+        access = private_document_access(request, document)
         write_audit(actor=request.user, action="CANDIDATE_RESUME_ACCESSED", entity="CandidateProfile", entity_id=candidate.public_id, metadata={"document_id": document.public_id})
-        return Response({"download_url": url, "expires_in": 300, "file_name": document.file_name})
+        return Response(access)
 
     def perform_update(self, serializer):
         candidate = serializer.save()
@@ -261,7 +261,7 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         ).first()
         if not document:
             return Response({"detail": "The attached resume is unavailable."}, status=404)
-        url = private_document_url(request, document)
+        access = private_document_access(request, document)
         write_audit(
             actor=request.user,
             action="APPLICATION_RESUME_ACCESSED",
@@ -269,7 +269,7 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
             entity_id=application.public_id,
             metadata={"document_id": document.public_id},
         )
-        return Response({"download_url": url, "expires_in": 300, "file_name": document.file_name})
+        return Response(access)
 
     @action(detail=True, methods=("post",), url_path="issue-offer")
     def issue_offer(self, request, public_id=None):
@@ -394,9 +394,9 @@ class DocumentAdminViewSet(ProtectedModelViewSet):
         document = self.get_object()
         if document.upload_status == Document.UploadStatus.PENDING:
             return Response({"detail": "The candidate has not finished uploading this document."}, status=409)
-        url = private_document_url(request, document)
+        access = private_document_access(request, document)
         write_audit(actor=request.user, action="APPLICATION_DOCUMENT_ACCESSED", entity="Document", entity_id=document.public_id)
-        return Response({"download_url": url, "expires_in": 300, "file_name": document.file_name})
+        return Response(access)
 
     @action(detail=True, methods=("post",), url_path="review")
     def review_document(self, request, public_id=None):

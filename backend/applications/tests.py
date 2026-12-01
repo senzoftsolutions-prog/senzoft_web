@@ -302,10 +302,11 @@ class RecruitmentFoundationTests(TestCase):
             )
             self.assertEqual(completed.status_code, 200)
             link = client.get("/api/v1/candidates/me/resume/download/")
+            self.assertEqual(link.data["file_name"], "Candidate - Resume.pdf")
             response = client.get(urlsplit(link.data["download_url"]).path)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response["Content-Type"], "application/pdf")
-            self.assertTrue(response["Content-Disposition"].startswith("attachment"))
+            self.assertEqual(response["Content-Disposition"], 'attachment; filename="Candidate - Resume.pdf"')
             response.close()
 
             preview = client.get("/api/v1/candidates/me/resume/download/?preview=1")
@@ -314,6 +315,32 @@ class RecruitmentFoundationTests(TestCase):
             self.assertTrue(response["Content-Disposition"].startswith("inline"))
             self.assertEqual(response["Cache-Control"], "private, no-store")
             response.close()
+
+            for path in Path(upload_root).rglob("*.pdf"):
+                path.unlink()
+            missing = client.get("/api/v1/candidates/me/resume/download/")
+            self.assertEqual(missing.status_code, 400)
+            self.assertEqual(missing.data["error"]["message"], "The stored file is unavailable. Please upload it again.")
+            self.assertNotIn("download_url", missing.data)
+
+    @patch("applications.storage.storage_client")
+    def test_admin_document_download_uses_candidate_name_and_document_label(self, storage):
+        document = self.add_uploaded_resume()
+        document.document_type = Document.Type.DEGREE_CERTIFICATE
+        document.save(update_fields=["document_type"])
+        storage.return_value.generate_presigned_url.return_value = "https://storage.example/private-file"
+        client = APIClient()
+        client.force_authenticate(self.superadmin)
+
+        response = client.get(f"/api/v1/admin/documents/{document.public_id}/download/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["file_name"], "Candidate - Degree certificate.pdf")
+        self.assertEqual(
+            storage.return_value.generate_presigned_url.call_args.kwargs["Params"]["ResponseContentDisposition"],
+            'attachment; filename="Candidate - Degree certificate.pdf"',
+        )
+        storage.return_value.head_object.assert_called_once()
 
     def test_candidate_cannot_access_another_candidates_resources(self):
         application = Application.objects.create(candidate=self.candidate, job=self.job)

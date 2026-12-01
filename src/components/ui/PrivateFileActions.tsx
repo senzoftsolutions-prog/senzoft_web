@@ -20,7 +20,7 @@ export function PrivateFileActions({ load, buttonClass, mimeType, disabled = fal
     }
     if (tab) {
       tab.opener = null;
-      tab.document.body.textContent = "Opening document?";
+      tab.document.body.textContent = "Opening document…";
     }
     setBusy(true);
     try {
@@ -39,7 +39,7 @@ export function PrivateFileActions({ load, buttonClass, mimeType, disabled = fal
     <div className="private-file-actions">
       {canPreview && <button type="button" className={buttonClass} disabled={busy || disabled} onClick={() => void openFile(true)}><Eye /> View file</button>}
       <button type="button" className={buttonClass} disabled={busy || disabled} onClick={() => void openFile(false)}><Download /> Download</button>
-      {busy && <span role="status">Opening file?</span>}
+      {busy && <span role="status">Opening file…</span>}
       {error && <span role="alert">{error}</span>}
     </div>
   );
