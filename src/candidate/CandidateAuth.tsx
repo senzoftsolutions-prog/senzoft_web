@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { getCurrentUser, requestLoginCode, signOut, verifyLoginCode, type AuthChallenge, type CurrentUser } from "../services/api/auth";
-import { tokenStore } from "../services/api/client";
+import { SESSION_EXPIRED_EVENT, tokenStore } from "../services/api/client";
 
 type CandidateAuthValue = { user: CurrentUser | null; loading: boolean; login: (email: string) => Promise<AuthChallenge>; verify: (challengeId: string, code: string) => Promise<void>; logout: () => void; restore: () => Promise<void> };
 const CandidateAuthContext = createContext<CandidateAuthValue | null>(null);
@@ -8,6 +8,12 @@ const CandidateAuthContext = createContext<CandidateAuthValue | null>(null);
 export function CandidateAuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    const onExpired = () => { setUser(null); setLoading(false); };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
+
   const restore = async () => {
     if (!tokenStore.access() && !tokenStore.refresh()) { setUser(null); setLoading(false); return; }
     try { const response = await getCurrentUser(); setUser(response.data.role === "CANDIDATE" ? response.data : null); }
