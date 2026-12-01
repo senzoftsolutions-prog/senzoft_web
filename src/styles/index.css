@@ -1832,6 +1832,7 @@ html[data-effects="paused"] .product-layer {
 .career-info-card, .career-job-card, .career-explore-card, .career-quote { display: block; border: 1px solid #e9eaf0; border-radius: 1.5rem; background: white; padding: clamp(1.5rem, 3vw, 2.25rem); }
 .company-address { display: flex; align-items: flex-start; gap: .7rem; margin: 0; font-style: normal; line-height: 1.65; }
 .company-address svg { flex: 0 0 auto; margin-top: .2rem; }
+.reference-contact-links { display: grid; gap: .65rem; justify-items: start; }
 .reference-contact-copy .company-address { margin-top: 1rem; }
 .reference-location.company-address { align-items: flex-start; }
 .footer-contact-details .company-address { color: #566176; }

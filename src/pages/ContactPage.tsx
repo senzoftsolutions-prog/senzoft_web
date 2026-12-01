@@ -1,11 +1,11 @@
 import { FormEvent, useMemo, useState } from "react";
-import { Mail, MapPin, Send } from "lucide-react";
+import { Mail, MapPin, Phone, Send } from "lucide-react";
 import { toast } from "sonner";
 import { PageHero } from "../components/ui/PageHero";
 import { Seo } from "../components/ui/Seo";
 import { submitContactForm } from "../services/api";
 import type { ContactSubmission } from "../types";
-import { companyAddress } from "../content/company";
+import { companyAddress, companyEmail, companyPhone, companyPhoneHref } from "../content/company";
 import {
   COUNTRY_OPTIONS,
   type ContactFormErrors,
@@ -87,7 +87,7 @@ export default function ContactPage() {
       toast.error(
         error instanceof Error && error.message
           ? error.message
-          : "Your message was not sent. Please try again or email contact@senzoft.com.",
+          : `Your message was not sent. Please try again or email ${companyEmail}.`,
       );
     } finally {
       setBusy(false);
@@ -115,9 +115,14 @@ export default function ContactPage() {
                 Tell us what you want to achieve. We’ll connect your enquiry with
                 the right SENZOFT team.
               </p>
-              <a href="mailto:contact@senzoft.com">
-                <Mail className="text-brand-orange" /> contact@senzoft.com
-              </a>
+              <div className="reference-contact-links">
+                <a href={`mailto:${companyEmail}`}>
+                  <Mail className="text-brand-orange" aria-hidden="true" />{companyEmail}
+                </a>
+                <a href={companyPhoneHref}>
+                  <Phone className="text-brand-orange" aria-hidden="true" />{companyPhone}
+                </a>
+              </div>
               <address className="reference-location company-address">
                 <MapPin className="text-brand-orange" aria-hidden="true" />
                 <span>{companyAddress.line1}<br />{companyAddress.line2}<br />{companyAddress.line3}</span>

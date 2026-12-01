@@ -1,5 +1,9 @@
+export const companyEmail = "info@senzoft.com";
+export const companyPhone = "+91 9047211722";
+export const companyPhoneHref = "tel:+919047211722";
+
 export const companyAddress = {
-  line1: "Vasavi Complex",
-  line2: "St. Mark’s Road",
-  line3: "Bengaluru 560001, India",
+  line1: "Sy. No. 203/10B, Featherlite, The Address",
+  line2: "200 Feet Radial Road, Zamin Pallavaram",
+  line3: "Chennai, TN, 600044",
 } as const;
