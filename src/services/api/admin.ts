@@ -89,16 +89,45 @@ export type AdminCandidate = {
   state: string;
   postal_code: string;
   country: string;
+  permanent_address_line1: string;
+  permanent_address_line2: string;
+  permanent_city: string;
+  permanent_state: string;
+  permanent_postal_code: string;
+  permanent_country: string;
+  experience_type: "FRESHER" | "EXPERIENCED" | "";
+  years_of_experience: number | null;
+  relevant_years_experience: number | null;
+  relevant_experience_summary: string;
+  aadhaar_number: string;
+  pan_number: string;
+  passport_available: boolean;
+  passport_number: string;
   professional_summary: string;
   skills: string[];
   experience: unknown[];
   education: unknown[];
   certifications: unknown[];
+  resume_metadata: Record<string, unknown>;
   applications_count: number;
   latest_application_at: string | null;
   latest_status: string | null;
   created_at: string;
   updated_at: string;
+};
+export type AdminDocument = {
+  id: string;
+  candidate_id: string;
+  candidate_name: string;
+  application_id: string | null;
+  document_type: string;
+  file_name: string;
+  file_size: number;
+  mime_type: string;
+  upload_status: string;
+  uploaded_at: string | null;
+  reviewed_at: string | null;
+  reviewed_by_name: string | null;
 };
 export type AdminInterview = {
   id: string;
@@ -112,6 +141,7 @@ export type AdminInterview = {
   scheduled_at: string | null;
   interviewer_name: string | null;
   result: Record<string, unknown>;
+  configuration?: Record<string, unknown>;
 };
 export type DashboardData = {
   counts: Record<
@@ -171,9 +201,11 @@ export const runAdminAction = <T>(
     method: "POST",
     body: JSON.stringify(body),
   });
-export const getAdminApplicationResume = (applicationId: string) =>
+export const getAdminAction = <T>(resource: string, id: string, action: string, preview = false) =>
+  apiRequest<T>(`admin/${resource}/${encodeURIComponent(id)}/${action}/${preview ? "?preview=1" : ""}`);
+export const getAdminApplicationResume = (applicationId: string, preview = false) =>
   apiRequest<{ download_url: string; expires_in: number; file_name: string }>(
-    `admin/applications/${encodeURIComponent(applicationId)}/resume-download/`,
+    `admin/applications/${encodeURIComponent(applicationId)}/resume-download/${preview ? "?preview=1" : ""}`,
   );
 export const uploadApplicationAttachment = (
   applicationId: string,
@@ -190,4 +222,8 @@ export const deleteApplicationAttachment = (
   apiRequest<void>(
     `admin/applications/${encodeURIComponent(applicationId)}/attachments/${encodeURIComponent(attachmentId)}/`,
     { method: "DELETE" },
+  );
+export const getAdminDocumentDownload = (id: string) =>
+  apiRequest<{ download_url: string; expires_in: number }>(
+    `admin/documents/${encodeURIComponent(id)}/download/`,
   );

@@ -10,6 +10,10 @@ from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from django.conf import settings
+from django.core import signing
+from django.urls import reverse
+from django.utils.http import content_disposition_header
+from rest_framework.exceptions import ValidationError
 
 
 STORAGE_ENVIRONMENT_VARIABLES = (
@@ -135,6 +139,8 @@ class NeonStorageClient:
             "X-Amz-Expires": str(ExpiresIn),
             "X-Amz-SignedHeaders": "host",
         }
+        if Params.get("ResponseContentType"):
+            query["response-content-type"] = Params["ResponseContentType"]
         if Params.get("ResponseContentDisposition"):
             query["response-content-disposition"] = Params["ResponseContentDisposition"]
         canonical_query = urlencode(sorted(query.items()), quote_via=quote, safe="-_.~")
@@ -193,3 +199,28 @@ class NeonStorageClient:
 
 def storage_client():
     return NeonStorageClient()
+
+
+PREVIEW_TYPES = {"application/pdf", "image/jpeg", "image/png"}
+
+
+def private_document_url(request, document):
+    preview = request.query_params.get("preview") == "1"
+    if preview and document.mime_type not in PREVIEW_TYPES:
+        raise ValidationError({"detail": "Preview is available for PDF, JPEG and PNG files. Download this file to open it."})
+    if is_local_key(document.storage_key):
+        token = signing.dumps(
+            {"document_id": document.public_id, "preview": preview},
+            salt="private-resume-download",
+        )
+        return request.build_absolute_uri(reverse("private-resume-download", kwargs={"token": token}))
+    return storage_client().generate_presigned_url(
+        "get_object",
+        Params={
+            "Bucket": bucket_name(),
+            "Key": document.storage_key,
+            **({"ResponseContentType": document.mime_type} if preview else {}),
+            "ResponseContentDisposition": content_disposition_header(not preview, Path(document.file_name).name),
+        },
+        ExpiresIn=300,
+    )

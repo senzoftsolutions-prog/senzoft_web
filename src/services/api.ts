@@ -1,3 +1,4 @@
+import { companyEmail } from "../content/company";
 import type { ApiResponse, ContactSubmission, JobApplication } from "../types";
 import { validateContactForm } from "../pages/contactValidation";
 
@@ -10,7 +11,7 @@ async function submitForm<T extends object>(name: string, payload: T, message: s
     body: body.toString(),
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok) throw new Error("Your message could not be sent. Please try again or email contact@senzoft.com.");
+  if (!response.ok) throw new Error(`Your message could not be sent. Please try again or email ${companyEmail}.`);
   return { data: payload, message };
 }
 
@@ -27,7 +28,7 @@ export const submitContactForm = (payload: ContactSubmission) => {
   }).then(async (response) => {
     const result = await response.json().catch(() => ({})) as { message?: string };
     if (!response.ok) {
-      throw new Error(result.message || "Your message could not be sent. Please try again or email contact@senzoft.com.");
+      throw new Error(result.message || `Your message could not be sent. Please try again or email ${companyEmail}.`);
     }
     return { data: payload, message: result.message || "Thank you. Your enquiry has been sent to SENZOFT." };
   });

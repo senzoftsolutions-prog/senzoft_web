@@ -99,6 +99,8 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 CORS_ALLOWED_ORIGINS = [item.strip() for item in os.getenv("CORS_ALLOWED_ORIGINS", FRONTEND_URL).split(",") if item.strip()]
 CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
 CORS_ALLOW_CREDENTIALS = True
+HRMS_INTEGRATION_API_URL = os.getenv("HRMS_INTEGRATION_API_URL", "").strip().rstrip("/")
+HRMS_INTEGRATION_TOKEN = os.getenv("HRMS_INTEGRATION_TOKEN", "").strip()
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ("rest_framework_simplejwt.authentication.JWTAuthentication",),
@@ -108,11 +110,11 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 20,
     "EXCEPTION_HANDLER": "core.exceptions.api_exception_handler",
     "DEFAULT_THROTTLE_CLASSES": ("rest_framework.throttling.AnonRateThrottle", "rest_framework.throttling.UserRateThrottle", "rest_framework.throttling.ScopedRateThrottle"),
-    "DEFAULT_THROTTLE_RATES": {"anon": "100/hour", "user": "1000/hour", "auth": "30/hour", "consent": "120/hour", "interview": "120/hour", "interview_events": "300/hour"},
+    "DEFAULT_THROTTLE_RATES": {"anon": "100/hour", "user": "1000/hour", "auth": "30/hour", "consent": "120/hour", "interview": "120/hour", "interview_events": "300/hour", "careers_apply": "20/hour"},
 }
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
-    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "REFRESH_TOKEN_LIFETIME": timedelta(minutes=30),
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": False,
 }
@@ -141,6 +143,8 @@ DEFAULT_FROM_EMAIL = os.getenv(
 )
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "15"))
+ZEPTOMAIL_API_URL = os.getenv("ZEPTOMAIL_API_URL", "https://cpaas.zoho.in/v1.1/email")
+ZEPTOMAIL_API_KEY = os.getenv("ZEPTOMAIL_API_KEY", "")
 EMAIL_LOGO_URL = os.getenv(
     "EMAIL_LOGO_URL",
     "https://www.senzoft.com/media/senzoftweblogo-transparent.png",
@@ -157,11 +161,11 @@ AI_SERVICE_TOKEN = os.getenv("AI_SERVICE_TOKEN", os.getenv("NEON_AI_GATEWAY_TOKE
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
 AUTO_CREATE_AI_SCREENING = os.getenv("AUTO_CREATE_AI_SCREENING", "false").lower() == "true"
-AI_INTERVIEW_EXPIRY_DAYS = int(os.getenv("AI_INTERVIEW_EXPIRY_DAYS", "7"))
+AI_INTERVIEW_EXPIRY_DAYS = int(os.getenv("AI_INTERVIEW_EXPIRY_DAYS", "2"))
 AI_INTERVIEW_DEFAULTS = {
     "minimum_questions": 3,
     "maximum_questions": 5,
-    "duration_minutes": 30,
+    "duration_minutes": 10,
     "technical_questions": 2,
     "experience_questions": 1,
     "project_questions": 1,

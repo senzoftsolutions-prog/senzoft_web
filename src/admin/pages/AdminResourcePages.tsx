@@ -1,7 +1,8 @@
+import { PrivateFileActions } from "../../components/ui/PrivateFileActions";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Search } from "lucide-react";
-import { getAdminRecord } from "../../services/api/admin";
+import { getAdminAction, getAdminRecord } from "../../services/api/admin";
 import { AdminState, formatDate, label, StatusBadge } from "../AdminUI";
 import { useAdminList, useDebouncedValue } from "../useAdminList";
 
@@ -45,8 +46,8 @@ const definitions: Record<
   documents: {
     title: "Documents",
     kicker: "HR operations",
-    description:
-      "Private document metadata. Files are not exposed by this API.",
+    description: "Find candidate uploads and open or download individual files.",
+    detail: true,
     columns: [
       { key: "id", title: "Document" },
       { key: "candidate_name", title: "Candidate" },
@@ -98,7 +99,7 @@ const definitions: Record<
   offers: {
     title: "Offers",
     kicker: "HR operations",
-    description: "Offer lifecycle records. Document generation is deferred.",
+    description: "Review issued offers, candidate signatures, and the 15-day response window.",
     detail: true,
     columns: [
       { key: "id", title: "Offer" },
@@ -413,6 +414,7 @@ export function AdminResourceDetailPage({
           <InterviewReview row={row} />
         ) : row ? (
           <section className="admin-card">
+            {resource === "documents" && row.upload_status !== "PENDING" && <PrivateFileActions load={(preview) => getAdminAction<{ download_url: string }>("documents", row.id, "download", preview)} buttonClass="admin-btn admin-btn-secondary" mimeType={String(row.mime_type ?? "")} />}
             <dl className="admin-definition">
               {Object.entries(row)
                 .filter(

@@ -138,7 +138,8 @@ class RecruitmentFoundationTests(TestCase):
         self.assertEqual(ai.status_code, 201)
         application.refresh_from_db()
         self.assertEqual(application.current_status, Application.Status.AI_INTERVIEW_INVITED)
-        self.assertTrue(ai.data["configuration"]["microphone_only"])
+        self.assertTrue(ai.data["configuration"]["camera_required"])
+        self.assertEqual(ai.data["configuration"]["duration_minutes"], 10)
         self.assertEqual(ai.data["status"], Interview.Status.SCHEDULED)
         send_status.assert_called_once()
         send_interview.assert_called_once()
@@ -304,6 +305,14 @@ class RecruitmentFoundationTests(TestCase):
             response = client.get(urlsplit(link.data["download_url"]).path)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response["Content-Type"], "application/pdf")
+            self.assertTrue(response["Content-Disposition"].startswith("attachment"))
+            response.close()
+
+            preview = client.get("/api/v1/candidates/me/resume/download/?preview=1")
+            response = client.get(urlsplit(preview.data["download_url"]).path)
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response["Content-Disposition"].startswith("inline"))
+            self.assertEqual(response["Cache-Control"], "private, no-store")
             response.close()
 
     def test_candidate_cannot_access_another_candidates_resources(self):

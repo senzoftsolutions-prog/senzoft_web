@@ -1,11 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from "react";
 import { Link, useParams } from "react-router-dom";
-import { VoiceBeam } from "voice-glow";
 import {
   Bot,
+  Camera,
+  CameraOff,
+  CalendarDays,
   CheckCircle2,
-  Mic,
-  MicOff,
   RefreshCw,
   ShieldAlert,
   Volume2,
@@ -20,37 +27,18 @@ import {
 } from "../../services/api/candidate";
 import { CandidateStatus } from "../CandidateUI";
 
-type SpeechRecognitionLike = {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  start: () => void;
-  stop: () => void;
-  onresult:
-    | ((event: {
-        resultIndex: number;
-        results: ArrayLike<{ 0: { transcript: string } }>;
-      }) => void)
-    | null;
-  onend: (() => void) | null;
-  onerror: (() => void) | null;
-};
 export default function CandidateInterviewRoomPage() {
   const { id = "" } = useParams();
   const streamRef = useRef<MediaStream | null>(null);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const timeoutCompletionStarted = useRef(false);
   const [session, setSession] = useState<InterviewSession | null>(null);
-  const [permission, setPermission] = useState<
+  const [cameraPermission, setCameraPermission] = useState<
     "idle" | "checking" | "ready" | "denied" | "unavailable"
   >("idle");
   const [transcript, setTranscript] = useState("");
-  const [listening, setListening] = useState(false);
-  const [microphoneStream, setMicrophoneStream] = useState<MediaStream | null>(
-    null,
-  );
-  const [interviewMode, setInterviewMode] = useState<"agent" | "guided">(
-    "agent",
-  );
+  const [remainingSeconds, setRemainingSeconds] = useState(600);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [agentSpeaking, setAgentSpeaking] = useState(false);
   const [consent, setConsent] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -72,31 +60,41 @@ export default function CandidateInterviewRoomPage() {
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, [id]);
-  const checkDevices = async () => {
-    setPermission("checking");
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.srcObject = cameraStream;
+  }, [cameraStream]);
+  const checkCamera = async () => {
+    setCameraPermission("checking");
     setError("");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
+        audio: false,
+        video: { facingMode: "user" },
+      });
+      stream.getVideoTracks().forEach((track) => {
+        track.addEventListener("ended", () => {
+          setCameraPermission("unavailable");
+          setError("The camera was turned off. Re-enable it to continue the pre-screen.");
+        }, { once: true });
       });
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = stream;
-      setMicrophoneStream(stream);
-      setPermission("ready");
+      setCameraStream(stream);
+      setCameraPermission("ready");
     } catch (reason) {
       const denied =
         reason instanceof DOMException && reason.name === "NotAllowedError";
-      setMicrophoneStream(null);
-      setPermission(denied ? "denied" : "unavailable");
+      setCameraStream(null);
+      setCameraPermission(denied ? "denied" : "unavailable");
       setError(
         denied
-          ? "Microphone permission was denied. Enable microphone access in browser settings and retry."
-          : "A microphone is unavailable on this device.",
+          ? "Camera permission was denied. Enable camera access in browser settings and retry."
+          : "A camera is unavailable on this device.",
       );
     }
   };
   const begin = async () => {
-    if (permission !== "ready" || !consent) return;
+    if (cameraPermission !== "ready" || !consent) return;
     setSaving(true);
     setError("");
     try {
@@ -113,6 +111,12 @@ export default function CandidateInterviewRoomPage() {
   const current: InterviewQuestion | undefined = session?.questions.find(
     (question) => !question.answered,
   );
+  const currentChoices = Array.isArray(current?.metadata?.options)
+    ? current.metadata.options as Array<{ value: string; label: string }>
+    : [];
+  const spokenQuestion = currentChoices.length
+    ? `${current?.question} Your options are ${currentChoices.map((option) => option.label).join(" or ")}.`
+    : current?.question || "";
   const speak = useCallback((text: string) => {
     if (!("speechSynthesis" in window)) {
       setError(
@@ -121,8 +125,6 @@ export default function CandidateInterviewRoomPage() {
       return;
     }
     window.speechSynthesis.cancel();
-    recognitionRef.current?.stop();
-    setListening(false);
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "en-IN";
     utterance.rate = 0.94;
@@ -138,72 +140,26 @@ export default function CandidateInterviewRoomPage() {
     window.speechSynthesis.speak(utterance);
   }, []);
   useEffect(() => {
-    if (
-      session?.status !== "IN_PROGRESS" ||
-      interviewMode !== "agent" ||
-      !current
-    )
-      return;
+    if (session?.status !== "IN_PROGRESS" || !current) return;
     const introduction =
       current.sequence === 1
         ? `Hello ${session.candidate_name}. Welcome to your first-round interview for the ${session.job_title} role at Senzoft Software Solutions. `
         : "Here is your next question. ";
     const timer = window.setTimeout(
-      () => speak(`${introduction}${current.question}`),
+      () => speak(`${introduction}${spokenQuestion}`),
       350,
     );
     return () => window.clearTimeout(timer);
   }, [
     current,
-    interviewMode,
     session?.candidate_name,
     session?.job_title,
     session?.status,
+    spokenQuestion,
     speak,
   ]);
-  const toggleListening = () => {
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
-      return;
-    }
-    window.speechSynthesis?.cancel();
-    setAgentSpeaking(false);
-    const source = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecognitionLike;
-      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-    };
-    const SpeechCtor =
-      source.SpeechRecognition || source.webkitSpeechRecognition;
-    if (!SpeechCtor) {
-      setError(
-        "Live browser speech recognition is unavailable. Type your answer instead.",
-      );
-      return;
-    }
-    const recognition = new SpeechCtor();
-    recognition.continuous = true;
-    recognition.interimResults = false;
-    recognition.lang = "en-IN";
-    recognition.onresult = (event) => {
-      let text = "";
-      for (let i = event.resultIndex; i < event.results.length; i++)
-        text += event.results[i][0].transcript + " ";
-      setTranscript((value) => (value + " " + text).trim());
-    };
-    recognition.onend = () => setListening(false);
-    recognition.onerror = () => {
-      setListening(false);
-      setError("Speech recognition stopped. You can continue by typing.");
-    };
-    recognitionRef.current = recognition;
-    recognition.start();
-    setListening(true);
-  };
   const submit = async () => {
     if (!current || !transcript.trim() || saving) return;
-    recognitionRef.current?.stop();
-    setListening(false);
     window.speechSynthesis?.cancel();
     setAgentSpeaking(false);
     setSaving(true);
@@ -220,14 +176,14 @@ export default function CandidateInterviewRoomPage() {
       setSaving(false);
     }
   };
-  const complete = async () => {
+  const complete = useCallback(async () => {
     setSaving(true);
     setError("");
     try {
       setSession(await completeInterview(id));
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
-      setMicrophoneStream(null);
+      setCameraStream(null);
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -237,6 +193,65 @@ export default function CandidateInterviewRoomPage() {
     } finally {
       setSaving(false);
     }
+  }, [id]);
+  useEffect(() => {
+    if (session?.status !== "IN_PROGRESS" || !session.started_at) return;
+    const startedAt = new Date(session.started_at).getTime();
+    const updateTime = () => {
+      const seconds = Math.max(
+        0,
+        Math.ceil((startedAt + 10 * 60 * 1000 - Date.now()) / 1000),
+      );
+      setRemainingSeconds(seconds);
+      if (seconds === 0 && !saving && !timeoutCompletionStarted.current) {
+        timeoutCompletionStarted.current = true;
+        void complete();
+      }
+    };
+    updateTime();
+    const interval = window.setInterval(updateTime, 1000);
+    return () => window.clearInterval(interval);
+  }, [complete, saving, session?.started_at, session?.status]);
+  const warnAboutPaste = () => {
+    const message =
+      "Control V and pasting are not allowed. Please type your own answer for this pre-screen assessment.";
+    setError(message);
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const notice = new SpeechSynthesisUtterance(message);
+      notice.lang = "en-IN";
+      notice.rate = 0.96;
+      window.speechSynthesis.speak(notice);
+    }
+  };
+  const blockPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    event.preventDefault();
+    warnAboutPaste();
+  };
+  const blockPasteShortcut = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") {
+      event.preventDefault();
+      warnAboutPaste();
+    }
+  };
+  const addDeadlineToCalendar = () => {
+    if (!session?.expires_at) return;
+    const deadline = new Date(session.expires_at);
+    const start = new Date(deadline.getTime() - 2 * 24 * 60 * 60 * 1000);
+    const formatGoogleDate = (date: Date) =>
+      date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+    const query = new URLSearchParams({
+      action: "TEMPLATE",
+      text: `Complete your basic AI pre-screen for ${session.job_title}`,
+      dates: `${formatGoogleDate(start)}/${formatGoogleDate(deadline)}`,
+      details:
+        "Complete this short first-round pre-screen by the deadline. A recruiter reviews your responses before any next round. Set a calendar reminder that works for you.",
+    });
+    window.open(
+      `https://calendar.google.com/calendar/render?${query.toString()}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
   };
   if (!session && !error)
     return <div className="candidate-state">Loading interview…</div>;
@@ -269,17 +284,18 @@ export default function CandidateInterviewRoomPage() {
     <section className="interview-room">
       <header className="interview-header">
         <div>
-          <p className="candidate-kicker">First round · AI pre-screening</p>
+          <p className="candidate-kicker">Basic first-round pre-screen</p>
           <h1>{session.job_title}</h1>
           <p>{session.id}</p>
         </div>
         <div>
           <CandidateStatus value={session.status} />
-          <strong>
-            {interviewMode === "agent" && session.status === "IN_PROGRESS"
-              ? `Senzoft agent: ${saving ? "thinking" : agentSpeaking ? "speaking" : listening ? "listening" : "ready"}`
-              : `${answered} / ${total} answered`}
-          </strong>
+          <strong>{answered} / {total} answered</strong>
+          {session.status === "IN_PROGRESS" && (
+            <strong className={remainingSeconds <= 60 ? "interview-time-remaining urgent" : "interview-time-remaining"}>
+              Time left {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, "0")}
+            </strong>
+          )}
         </div>
       </header>
       <div className="interview-progress">
@@ -294,30 +310,35 @@ export default function CandidateInterviewRoomPage() {
           {error}
         </div>
       )}
+      {session.expires_at && session.status !== "COMPLETED" && (
+        <div className="candidate-interview-deadline">
+          <p><strong>Complete by</strong> {new Date(session.expires_at).toLocaleString()}</p>
+          <p>This short AI pre-screen is an initial step. A recruiter reviews your responses before any next round.</p>
+          <button className="candidate-btn secondary" type="button" onClick={addDeadlineToCalendar}>
+            <CalendarDays /> Add deadline to Google Calendar
+          </button>
+        </div>
+      )}
       <div className="interview-grid">
-        <aside className="interview-camera interview-microphone">
-          <div className="voice-agent-orb">
-            <Mic />
-          </div>
+        <aside className="interview-camera">
+          <video ref={videoRef} autoPlay muted playsInline aria-label="Live camera preview" />
           <div className="camera-status">
-            <Mic />
-            <span>Microphone: {permission}</span>
-            {listening ? <Mic /> : <MicOff />}
+            {cameraPermission === "ready" ? <Camera /> : <CameraOff />}
+            <span>Camera: {cameraPermission === "ready" ? "on" : cameraPermission}</span>
           </div>
-          {permission !== "ready" && (
+          {cameraPermission !== "ready" && (
             <div className="camera-overlay">
               <ShieldAlert />
               <p>
-                Only microphone access is requested. Your audio is converted to
-                text in the browser and no audio or video recording is stored.
+                Camera access keeps a live preview on your device during the 10-minute pre-screen. Video is not recorded or sent to Senzoft.
               </p>
               <button
                 className="candidate-btn secondary"
-                onClick={() => void checkDevices()}
-                disabled={permission === "checking"}
+                onClick={() => void checkCamera()}
+                disabled={cameraPermission === "checking"}
               >
                 <RefreshCw />{" "}
-                {permission === "checking" ? "Checking…" : "Check microphone"}
+                {cameraPermission === "checking" ? "Checking camera…" : "Enable camera"}
               </button>
             </div>
           )}
@@ -329,11 +350,10 @@ export default function CandidateInterviewRoomPage() {
               <h2>System check and interview guidance</h2>
               <ul>
                 <li>
-                  Questions are generated from the role requirements and your
-                  submitted profile.
+                  This is a short, basic first-round pre-screen based on the role and your submitted profile.
                 </li>
                 <li>
-                  Use a quiet location and confirm that your microphone works.
+                  This pre-screen takes up to 10 minutes. You will type each answer while the agent reads the question aloud.
                 </li>
                 <li>
                   Answer in your own words. Transcripts and AI evaluations are
@@ -344,44 +364,12 @@ export default function CandidateInterviewRoomPage() {
                   hiring decision.
                 </li>
                 <li>
-                  Camera access, fullscreen access, and screen monitoring are
-                  not required.
+                  Camera access is required for the live preview. Video is not recorded or uploaded.
                 </li>
               </ul>
-              <div
-                className="interview-mode-picker"
-                aria-label="Interview format"
-              >
-                <button
-                  type="button"
-                  className={interviewMode === "agent" ? "active" : ""}
-                  onClick={() => setInterviewMode("agent")}
-                >
-                  <Bot />
-                  <span>
-                    <strong>Senzoft interview agent</strong>
-                    Spoken questions with adaptive role-based follow-ups
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={interviewMode === "guided" ? "active" : ""}
-                  onClick={() => setInterviewMode("guided")}
-                >
-                  <Mic />
-                  <span>
-                    <strong>Guided answers</strong>
-                    Answer each question by voice-to-text or typing
-                  </span>
-                </button>
-              </div>
-              {interviewMode === "agent" && (
-                <p className="interview-privacy-note">
-                  This Senzoft-owned agent speaks locally through your browser.
-                  Only your answer transcript is sent to the recruitment
-                  backend; audio and video recordings are not stored.
-                </p>
-              )}
+              <p className="interview-privacy-note">
+                Type your answers directly. Pasting text is disabled. Only the answer text is sent for recruiter review; camera video stays on your device.
+              </p>
               <label className="interview-consent">
                 <input
                   type="checkbox"
@@ -389,40 +377,24 @@ export default function CandidateInterviewRoomPage() {
                   onChange={(event) => setConsent(event.target.checked)}
                 />
                 <span>
-                  I understand and consent to this AI-assisted first-round
-                  screening.
+                  I consent to the AI-assisted pre-screen and understand that the camera preview stays on during the 10-minute session. No video is recorded or uploaded.
                 </span>
               </label>
               <button
                 className="candidate-btn primary"
-                disabled={permission !== "ready" || !consent || saving}
+                disabled={cameraPermission !== "ready" || !consent || saving}
                 onClick={() => void begin()}
               >
-                {saving
-                  ? "Starting…"
-                  : interviewMode === "agent"
-                    ? "Start agent interview"
-                    : "Start guided interview"}
+                {saving ? "Starting…" : "Start 10-minute pre-screen"}
               </button>
             </>
-          ) : interviewMode === "agent" && current ? (
-            <VoiceBeam
-              className="voice-interview-beam"
-              stream={listening ? microphoneStream : null}
-              level={agentSpeaking ? 0.72 : 0}
-              processing={saving}
-              active={agentSpeaking || listening || saving}
-              colorVariant="sunset"
-              theme="light"
-              sensitivity={1.15}
-              threshold={0.025}
-              strength={0.9}
-            >
+          ) : current ? (
               <div className="voice-interview-panel">
-                <div
-                  className={`voice-agent-orb ${agentSpeaking ? "live" : ""}`}
-                >
-                  <Bot />
+                <div className={`ai-speaking-orb ${agentSpeaking ? "live" : ""}`} aria-label={agentSpeaking ? "AI agent speaking" : "AI agent ready"}>
+                  <span className="ai-orb-core"><Bot /></span>
+                  <span className="ai-orb-ring ring-one" />
+                  <span className="ai-orb-ring ring-two" />
+                  <span className="ai-orb-ring ring-three" />
                 </div>
                 <p className="candidate-kicker">
                   Question {current.sequence} · {current.category} ·{" "}
@@ -432,84 +404,55 @@ export default function CandidateInterviewRoomPage() {
                 <button
                   type="button"
                   className="candidate-btn secondary"
-                  onClick={() => speak(current.question)}
+                  onClick={() => speak(spokenQuestion)}
                   disabled={agentSpeaking}
                 >
                   <Volume2 />
                   {agentSpeaking ? "Agent speaking…" : "Repeat question"}
                 </button>
-                <label className="voice-answer-field">
-                  Your answer transcript
-                  <textarea
-                    rows={7}
-                    maxLength={12000}
-                    value={transcript}
-                    onChange={(event) => setTranscript(event.target.value)}
-                    placeholder="Press Start answering and speak naturally, or type your answer."
-                  />
-                </label>
+                {currentChoices.length ? (
+                  <fieldset className="interview-choice-field">
+                    <legend>Select one option</legend>
+                    {currentChoices.map((option) => (
+                      <label key={option.value} className={transcript === option.value ? "selected" : ""}>
+                        <input type="radio" name={`answer-${current.id}`} value={option.value} checked={transcript === option.value} onChange={() => setTranscript(option.value)} />
+                        <span>{option.label}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                ) : (
+                  <label className="voice-answer-field">
+                    Type your answer
+                    <textarea
+                      rows={7}
+                      maxLength={12000}
+                      value={transcript}
+                      onChange={(event) => setTranscript(event.target.value)}
+                      onPaste={blockPaste}
+                      onKeyDown={blockPasteShortcut}
+                      placeholder="Type your answer here. Pasting is disabled."
+                    />
+                  </label>
+                )}
                 <div className="interview-actions">
                   <button
-                    className={`candidate-btn ${listening ? "danger" : "secondary"}`}
-                    onClick={toggleListening}
-                    disabled={agentSpeaking}
-                  >
-                    {listening ? <MicOff /> : <Mic />}
-                    {listening ? "Stop listening" : "Start answering"}
-                  </button>
-                  <button
                     className="candidate-btn primary"
-                    disabled={!transcript.trim() || saving || agentSpeaking}
+                    disabled={!(currentChoices.length ? currentChoices.some((option) => option.value === transcript) : transcript.trim()) || saving || remainingSeconds === 0 || cameraPermission !== "ready"}
                     onClick={() => void submit()}
                   >
-                    {saving ? "Evaluating…" : "Submit to agent"}
+                    {saving ? "Submitting…" : "Submit answer"}
                   </button>
+                  {remainingSeconds === 0 && (
+                    <button
+                      className="candidate-btn secondary"
+                      disabled={saving}
+                      onClick={() => void complete()}
+                    >
+                      Submit available answers for recruiter review
+                    </button>
+                  )}
                 </div>
               </div>
-            </VoiceBeam>
-          ) : current ? (
-            <>
-              <p className="candidate-kicker">
-                Question {current.sequence} · {current.category} ·{" "}
-                {current.difficulty}
-              </p>
-              <h2>{current.question}</h2>
-              <label>
-                Your answer transcript
-                <textarea
-                  rows={9}
-                  maxLength={12000}
-                  value={transcript}
-                  onChange={(event) => setTranscript(event.target.value)}
-                  placeholder="Speak using the microphone button or type your answer."
-                />
-              </label>
-              <div className="interview-actions">
-                <button
-                  className={`candidate-btn ${listening ? "danger" : "secondary"}`}
-                  onClick={toggleListening}
-                >
-                  {listening ? (
-                    <>
-                      <MicOff />
-                      Stop listening
-                    </>
-                  ) : (
-                    <>
-                      <Mic />
-                      Start listening
-                    </>
-                  )}
-                </button>
-                <button
-                  className="candidate-btn primary"
-                  disabled={!transcript.trim() || saving}
-                  onClick={() => void submit()}
-                >
-                  {saving ? "Evaluating…" : "Submit answer"}
-                </button>
-              </div>
-            </>
           ) : (
             <>
               <h2>All available questions answered</h2>

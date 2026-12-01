@@ -1,10 +1,19 @@
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
+
 from django.core import mail
 from django.test import TestCase, override_settings
 
-from .email import send_transactional_email
+from .email import send_interview_update, send_transactional_email
 
 
-@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    EMAIL_PROVIDER="console",
+    FRONTEND_URL="https://careers.example.com",
+    TIME_ZONE="Asia/Kolkata",
+)
 class TransactionalEmailTests(TestCase):
     def test_sends_plain_text_and_html_versions(self):
         sent = send_transactional_email(
@@ -29,3 +38,31 @@ class TransactionalEmailTests(TestCase):
         self.assertIn("123456", html)
         self.assertIn("Never share this code.", html)
         self.assertIn("First line<br>Second line", html)
+
+    @patch("notifications.models.Notification.objects.create")
+    def test_scheduled_interview_email_contains_local_time_and_portal_link(self, create_notification):
+        interview = SimpleNamespace(
+            application=SimpleNamespace(
+                public_id="APP1",
+                candidate=SimpleNamespace(email="candidate@example.com", name="Ada Lovelace"),
+                job=SimpleNamespace(title="Software Engineer"),
+            ),
+            public_id="INT1",
+            interview_type="TECHNICAL",
+            status="SCHEDULED",
+            scheduled_at=datetime(2026, 11, 26, 8, 26, tzinfo=timezone.utc),
+            configuration={"round": 3, "duration_minutes": 45, "interview_format": "ONLINE"},
+            notes="Bring a sample of your work.",
+            get_interview_type_display=lambda: "Technical",
+        )
+
+        self.assertEqual(send_interview_update(interview=interview), 1)
+        email = mail.outbox[0]
+        self.assertEqual(email.subject, "Technical interview scheduled — Software Engineer")
+        self.assertIn("Round 3 · Technical interview", email.body)
+        self.assertIn("26 Nov 2026 at 01:56 PM IST (UTC+0530)", email.body)
+        self.assertIn("Duration: 45 minutes", email.body)
+        self.assertIn("Bring a sample of your work.", email.body)
+        self.assertIn("https://careers.example.com/candidate/applications/APP1", email.body)
+        self.assertIn('href="https://careers.example.com/candidate/applications/APP1"', email.alternatives[0][0])
+        self.assertIn("Format: Online", create_notification.call_args.kwargs["payload"]["message"])

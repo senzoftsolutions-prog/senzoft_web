@@ -63,10 +63,10 @@ export default async function handler(request, response) {
   const apiKey = process.env.ZEPTOMAIL_API_KEY;
   if (!apiKey) {
     console.error("Contact email delivery is not configured: ZEPTOMAIL_API_KEY is missing.");
-    return response.status(503).json({ message: "Email delivery is temporarily unavailable. Please email contact@senzoft.com." });
+    return response.status(503).json({ message: "Email delivery is temporarily unavailable. Please email info@senzoft.com." });
   }
 
-  const recipient = process.env.CONTACT_RECIPIENT_EMAIL || "contact@senzoft.com";
+  const recipient = process.env.CONTACT_RECIPIENT_EMAIL || "info@senzoft.com";
   const from = parseEmailIdentity(
     process.env.CONTACT_FROM_EMAIL || process.env.DEFAULT_FROM_EMAIL || "SENZOFT Website <careers@senzoft.com>",
     "SENZOFT Website",
@@ -104,12 +104,12 @@ export default async function handler(request, response) {
     if (!zeptoResponse.ok) {
       const providerError = await zeptoResponse.text();
       console.error("ZeptoMail rejected contact email:", zeptoResponse.status, providerError.slice(0, 1000));
-      return response.status(502).json({ message: "Your message could not be sent. Please try again or email contact@senzoft.com." });
+      return response.status(502).json({ message: "Your message could not be sent. Please try again or email info@senzoft.com." });
     }
 
     return response.status(200).json({ message: "Thank you. Your enquiry has been sent to SENZOFT." });
   } catch (error) {
     console.error("Contact email delivery failed:", error);
-    return response.status(502).json({ message: "Your message could not be sent. Please try again or email contact@senzoft.com." });
+    return response.status(502).json({ message: "Your message could not be sent. Please try again or email info@senzoft.com." });
   }
 }

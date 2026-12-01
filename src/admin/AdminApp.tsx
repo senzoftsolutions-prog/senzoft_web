@@ -9,6 +9,7 @@ import AdminJobFormPage from "./pages/AdminJobFormPage";
 import AdminApplicationsPage from "./pages/AdminApplicationsPage";
 import AdminApplicationDetailPage from "./pages/AdminApplicationDetailPage";
 import AdminCandidatesPage from "./pages/AdminCandidatesPage";
+import AdminSelectedCandidatesPage from "./pages/AdminSelectedCandidatesPage";
 import AdminCandidateDetailPage from "./pages/AdminCandidateDetailPage";
 import { AdminResourceDetailPage, AdminResourceListPage } from "./pages/AdminResourcePages";
 import { AdminBlogFormPage, AdminBlogPage } from "./pages/AdminBlogPages";
@@ -33,8 +34,10 @@ export default function AdminApp() {
     <Route path="jobs" element={gate(<AdminJobsPage />)} /><Route path="jobs/new" element={gate(<AdminJobFormPage />)} /><Route path="jobs/:id" element={gate(<AdminJobFormPage />)} />
     <Route path="applications" element={gate(<AdminApplicationsPage />)} /><Route path="applications/:id" element={gate(<AdminApplicationDetailPage />)} />
     <Route path="candidates" element={gate(<AdminCandidatesPage />)} /><Route path="candidates/:id" element={gate(<AdminCandidateDetailPage />)} />
+    <Route path="selected-candidates" element={gate(<AdminSelectedCandidatesPage />)} />
     <Route path="interviews" element={gate(<AdminResourceListPage resource="interviews" />)} /><Route path="interviews/:id" element={gate(<AdminResourceDetailPage resource="interviews" />)} />
     <Route path="documents" element={gate(<AdminResourceListPage resource="documents" />)} />
+    <Route path="documents/:id" element={gate(<AdminResourceDetailPage resource="documents" />)} />
     <Route path="blog" element={gate(<AdminBlogPage />)} /><Route path="blog/new" element={gate(<AdminBlogFormPage />)} /><Route path="blog/:id" element={gate(<AdminBlogFormPage />)} />
     <Route path="cookies" element={gate(<AdminCookieManagementPage />)} /><Route path="users" element={gate(<AdminUsersPage />)} />
     <Route path="*" element={<Navigate to="dashboard" replace />} />

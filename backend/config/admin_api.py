@@ -14,9 +14,8 @@ from accounts.models import User
 from accounts.serializers import AdminUserSerializer, UserRoleSerializer, UserStatusSerializer
 from applications.models import Application, ApplicationAttachment, BackgroundVerification, Document, Interview, InterviewResponse, Joining, Offer
 from applications.serializers import ApplicationAdminSerializer, ApplicationAttachmentSerializer, BackgroundVerificationAdminSerializer, DocumentAdminSerializer, InterviewAdminSerializer, InterviewScheduleSerializer, JoiningAdminSerializer, OfferAdminSerializer, TransitionSerializer
-from applications.storage import bucket_name, is_local_key, storage_client
-from django.core import signing
-from django.urls import reverse
+from applications.storage import private_document_url
+from django.conf import settings
 from audit.services import write_audit
 from audit.models import AuditLog
 from audit.serializers import AuditLogSerializer
@@ -25,7 +24,7 @@ from careers.serializers import CandidateAdminSerializer, JobAdminSerializer
 from core.permissions import HasModuleRole, IsAdminPanelUser, IsSuperAdminRole
 from notifications.models import Notification
 from notifications.serializers import NotificationSerializer
-from notifications.email import send_application_attachment_notice, send_application_update, send_interview_update
+from notifications.email import send_application_attachment_notice, send_application_update, send_document_request_notice, send_interview_update, send_offer_notice, send_transactional_email
 
 
 def model_serializer(model, excluded=()):
@@ -44,7 +43,7 @@ class ProtectedModelViewSet(viewsets.ModelViewSet):
     lookup_field = "public_id"
 
 
-class CandidateAdminViewSet(viewsets.ReadOnlyModelViewSet):
+class CandidateAdminViewSet(viewsets.ModelViewSet):
     serializer_class = CandidateAdminSerializer
     permission_classes = [HasModuleRole]
     allowed_roles = INTERVIEW_ROLES
@@ -59,6 +58,31 @@ class CandidateAdminViewSet(viewsets.ReadOnlyModelViewSet):
             latest_application_at=Max("applications__applied_at"),
             latest_status=Subquery(latest.values("current_status")[:1]),
         ).order_by("-created_at")
+
+    @action(detail=True, methods=("get",), url_path="resume-download")
+    def resume_download(self, request, public_id=None):
+        candidate = self.get_object()
+        document_id = candidate.resume_metadata.get("document_id") if isinstance(candidate.resume_metadata, dict) else None
+        document = Document.objects.filter(
+            candidate=candidate,
+            document_type=Document.Type.RESUME,
+            upload_status=Document.UploadStatus.UPLOADED,
+        ).filter(public_id=document_id).first() if document_id else None
+        if not document:
+            document = Document.objects.filter(
+                candidate=candidate,
+                document_type=Document.Type.RESUME,
+                upload_status=Document.UploadStatus.UPLOADED,
+            ).order_by("-uploaded_at").first()
+        if not document:
+            return Response({"detail": "No résumé is available for this candidate."}, status=404)
+        url = private_document_url(request, document)
+        write_audit(actor=request.user, action="CANDIDATE_RESUME_ACCESSED", entity="CandidateProfile", entity_id=candidate.public_id, metadata={"document_id": document.public_id})
+        return Response({"download_url": url, "expires_in": 300, "file_name": document.file_name})
+
+    def perform_update(self, serializer):
+        candidate = serializer.save()
+        write_audit(actor=self.request.user, action="CANDIDATE_PROFILE_UPDATED", entity="Candidate", entity_id=candidate.public_id)
 
 
 class ApplicationAdminViewSet(ProtectedModelViewSet):
@@ -96,17 +120,48 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         for file in attachment_files:
             transaction.on_commit(lambda file=file: file.delete(save=False), robust=True)
 
+    @action(detail=False, methods=("get",), url_path="selected-candidates")
+    def selected_candidates(self, request):
+        selected_statuses = (
+            Application.Status.SELECTED,
+            Application.Status.DOCUMENTS_REQUESTED,
+            Application.Status.DOCUMENTS_SUBMITTED,
+            Application.Status.BACKGROUND_VERIFICATION,
+            Application.Status.BGV_COMPLETED,
+            Application.Status.OFFER_ISSUED,
+            Application.Status.OFFER_ACCEPTED,
+            Application.Status.JOINING_PROCESS,
+            Application.Status.JOINED,
+        )
+        queryset = self.filter_queryset(self.get_queryset()).filter(current_status__in=selected_statuses).order_by("-updated_at")
+        page = self.paginate_queryset(queryset)
+        serializer = self.get_serializer(page if page is not None else queryset, many=True)
+        return self.get_paginated_response(serializer.data) if page is not None else Response(serializer.data)
+
     @action(detail=True, methods=("post",))
     def transition(self, request, public_id=None):
         application = self.get_object()
         serializer = TransitionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        target_status = serializer.validated_data["status"]
         try:
-            application.transition_to(serializer.validated_data["status"], request.user, serializer.validated_data.get("reason", ""))
+            application.transition_to(target_status, request.user, serializer.validated_data.get("reason", ""), allow_any=True)
         except DjangoValidationError as exc:
             raise serializers.ValidationError({"status": exc.messages}) from exc
         write_audit(actor=request.user, action="APPLICATION_STATUS_CHANGED", entity="Application", entity_id=application.public_id, metadata={"status": application.current_status})
         send_application_update(application=application, status_label=application.get_current_status_display(), reason=serializer.validated_data.get("reason", ""))
+        if application.current_status in (Application.Status.SELECTED, Application.Status.DOCUMENTS_REQUESTED):
+            bgv, created = BackgroundVerification.objects.get_or_create(
+                application=application,
+                defaults={"candidate": application.candidate, "status": BackgroundVerification.Status.REQUESTED, "requested_at": timezone.now(), "reviewer": request.user},
+            )
+            if not created and bgv.status != BackgroundVerification.Status.REQUESTED:
+                bgv.status = BackgroundVerification.Status.REQUESTED
+                bgv.requested_at = timezone.now()
+                bgv.completed_at = None
+                bgv.reviewer = request.user
+                bgv.save(update_fields=("status", "requested_at", "completed_at", "reviewer", "updated_at"))
+            send_document_request_notice(application=application)
         return Response(self.get_serializer(application).data)
 
     @action(detail=True, methods=("post",), url_path="schedule-interview")
@@ -118,6 +173,8 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         target_status = (
             Application.Status.AI_INTERVIEW_INVITED
             if interview_type == Interview.Type.AI_SCREENING
+            else Application.Status.HR_INTERVIEW
+            if interview_type == Interview.Type.HR
             else Application.Status.TECHNICAL_INTERVIEW
         )
         active_statuses = {
@@ -128,25 +185,41 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         }
         if application.interviews.filter(interview_type=interview_type, status__in=active_statuses).exists():
             raise serializers.ValidationError({"interview_type": "An active interview of this type already exists."})
+        round_number = application.interviews.exclude(interview_type=Interview.Type.AI_SCREENING).count() + 1 if interview_type != Interview.Type.AI_SCREENING else 1
+        status_changed = False
         try:
             with transaction.atomic():
-                application.transition_to(
-                    target_status,
-                    request.user,
-                    f"{Interview.Type(interview_type).label} interview scheduled.",
-                )
+                if application.current_status != target_status:
+                    application.transition_to(
+                        target_status,
+                        request.user,
+                        f"{Interview.Type(interview_type).label} interview scheduled.",
+                        allow_any=True,
+                    )
+                    status_changed = True
                 scheduled_at = submitted.validated_data["scheduled_at"]
                 expires_at = submitted.validated_data.get("expires_at")
                 if interview_type == Interview.Type.AI_SCREENING and not expires_at:
-                    expires_at = scheduled_at + timedelta(days=7)
-                configuration = {}
+                    expires_at = scheduled_at + timedelta(days=settings.AI_INTERVIEW_EXPIRY_DAYS)
+                configuration = {
+                    "round": round_number,
+                    "duration_minutes": submitted.validated_data.get("duration_minutes", 60),
+                    "interview_format": submitted.validated_data.get("interview_format", "ONLINE"),
+                    "meeting_link": submitted.validated_data.get("meeting_link", ""),
+                    "location_address": submitted.validated_data.get("location_address", ""),
+                    "contact_person": submitted.validated_data.get("contact_person", ""),
+                    "contact_phone": submitted.validated_data.get("contact_phone", ""),
+                }
                 if interview_type == Interview.Type.AI_SCREENING:
                     configuration = {
                         "round": 1,
                         "stage": "FIRST_ROUND_PRE_SCREENING",
                         "human_review_required": True,
-                        "microphone_only": True,
+                        "camera_required": True,
+                        "duration_minutes": 10,
                     }
+                elif submitted.validated_data.get("meeting_link"):
+                    configuration = {"meeting_link": submitted.validated_data["meeting_link"]}
                 interview = Interview.objects.create(
                     application=application,
                     interview_type=interview_type,
@@ -165,11 +238,12 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
             entity_id=interview.public_id,
             metadata={"application_id": application.public_id, "type": interview_type},
         )
-        send_application_update(
-            application=application,
-            status_label=application.get_current_status_display(),
-            reason=f"Your {interview.get_interview_type_display()} interview has been scheduled.",
-        )
+        if status_changed:
+            send_application_update(
+                application=application,
+                status_label=application.get_current_status_display(),
+                reason=f"Your {interview.get_interview_type_display()} interview has been scheduled. See the interview details in the accompanying message and your candidate account.",
+            )
         send_interview_update(interview=interview)
         return Response(InterviewAdminSerializer(interview).data, status=201)
 
@@ -187,19 +261,7 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         ).first()
         if not document:
             return Response({"detail": "The attached resume is unavailable."}, status=404)
-        if is_local_key(document.storage_key):
-            token = signing.dumps({"document_id": document.public_id}, salt="private-resume-download")
-            url = request.build_absolute_uri(reverse("private-resume-download", kwargs={"token": token}))
-        else:
-            url = storage_client().generate_presigned_url(
-                "get_object",
-                Params={
-                    "Bucket": bucket_name(),
-                    "Key": document.storage_key,
-                    "ResponseContentDisposition": f'attachment; filename="{document.file_name}"',
-                },
-                ExpiresIn=300,
-            )
+        url = private_document_url(request, document)
         write_audit(
             actor=request.user,
             action="APPLICATION_RESUME_ACCESSED",
@@ -208,6 +270,37 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
             metadata={"document_id": document.public_id},
         )
         return Response({"download_url": url, "expires_in": 300, "file_name": document.file_name})
+
+    @action(detail=True, methods=("post",), url_path="issue-offer")
+    def issue_offer(self, request, public_id=None):
+        application = self.get_object()
+        if Offer.objects.filter(application=application).exists():
+            raise serializers.ValidationError({"offer": "An offer already exists for this application."})
+        application_documents = Document.objects.filter(application=application)
+        if not application_documents.exists() or application_documents.exclude(upload_status=Document.UploadStatus.REVIEWED).exists():
+            raise serializers.ValidationError({"documents": "Review all uploaded application documents before issuing an offer."})
+        details = str(request.data.get("offer_details", "")).strip()
+        if not details:
+            raise serializers.ValidationError({"offer_details": "Add the offer details before issuing."})
+        issued_at = timezone.now()
+        offer = Offer.objects.create(
+            candidate=application.candidate,
+            application=application,
+            status=Offer.Status.ISSUED,
+            issued_at=issued_at,
+            expires_at=issued_at + timedelta(days=15),
+            offer_details=details,
+            created_by=request.user,
+            updated_by=request.user,
+        )
+        if application.current_status != Application.Status.OFFER_ISSUED and Application.Status.OFFER_ISSUED in Application.TRANSITIONS.get(application.current_status, set()):
+            application.transition_to(Application.Status.OFFER_ISSUED, request.user, "Offer issued after document review.")
+        write_audit(actor=request.user, action="OFFER_ISSUED", entity="Offer", entity_id=offer.public_id, metadata={"application_id": application.public_id, "expires_at": offer.expires_at.isoformat()})
+        try:
+            send_offer_notice(offer=offer)
+        except Exception:
+            pass
+        return Response(OfferAdminSerializer(offer).data, status=201)
 
     @action(detail=True, methods=("post",), url_path="attachments", parser_classes=(MultiPartParser, FormParser, JSONParser))
     def add_attachment(self, request, public_id=None):
@@ -234,6 +327,21 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         write_audit(actor=request.user, action="APPLICATION_ATTACHMENT_REMOVED", entity="Application", entity_id=application.public_id, metadata={"attachment_id": str(attachment_id)})
         return Response(status=204)
 
+    @action(detail=True, methods=("post",), url_path="share-hr")
+    def share_hr(self, request, public_id=None):
+        application = self.get_object()
+        recipient = str(request.data.get("recipient", "")).strip()
+        if not recipient or "@" not in recipient:
+            raise serializers.ValidationError({"recipient": "Enter a valid HR email address."})
+        message = (
+            f"Candidate: {application.candidate.name}\nEmail: {application.candidate.email}\nPhone: {application.candidate.phone}\n"
+            f"Role: {application.job.title}\nApplication: {application.public_id}\nStatus: {application.get_current_status_display()}\n\n"
+            f"Recruitment note: {str(request.data.get('note', '')).strip()}"
+        )
+        sent = send_transactional_email(recipient=recipient, subject=f"Candidate review: {application.candidate.name} – {application.job.title}", heading="Candidate shared for HR review", message=message)
+        write_audit(actor=request.user, action="CANDIDATE_SHARED_WITH_HR", entity="Application", entity_id=application.public_id, metadata={"recipient": recipient})
+        return Response({"sent": bool(sent), "recipient": recipient})
+
 
 class InterviewAdminViewSet(ProtectedModelViewSet):
     queryset = Interview.objects.select_related("application__candidate", "application__job", "interviewer").prefetch_related("questions", "responses", "integrity_events").all().order_by("-created_at")
@@ -242,6 +350,17 @@ class InterviewAdminViewSet(ProtectedModelViewSet):
     filterset_fields = ("interview_type", "status", "interviewer", "application__public_id", "application__job__public_id")
     search_fields = ("public_id", "application__candidate__name", "application__job__title")
     ordering_fields = ("scheduled_at", "created_at", "status")
+
+    @action(detail=True, methods=("post",), url_path="mark-no-show")
+    def mark_no_show(self, request, public_id=None):
+        interview = self.get_object()
+        if interview.status != Interview.Status.SCHEDULED:
+            raise serializers.ValidationError({"status": "Only scheduled interviews can be marked as missed."})
+        interview.status = Interview.Status.NO_SHOW
+        interview.save(update_fields=("status", "updated_at"))
+        write_audit(actor=request.user, action="INTERVIEW_NO_SHOW", entity="Interview", entity_id=interview.public_id)
+        send_interview_update(interview=interview)
+        return Response(InterviewAdminSerializer(interview).data)
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -263,12 +382,49 @@ class InterviewAdminViewSet(ProtectedModelViewSet):
 
 
 class DocumentAdminViewSet(ProtectedModelViewSet):
-    queryset = Document.objects.select_related("candidate", "application", "reviewed_by").all().order_by("-created_at")
+    queryset = Document.objects.select_related("candidate", "application", "reviewed_by").exclude(document_type=Document.Type.RESUME).order_by("-created_at")
     serializer_class = DocumentAdminSerializer
     allowed_roles = HR_ROLES
     filterset_fields = ("document_type", "upload_status", "candidate__public_id", "application__public_id")
     search_fields = ("public_id", "candidate__name", "file_name")
     ordering_fields = ("created_at", "uploaded_at", "reviewed_at")
+
+    @action(detail=True, methods=("get",), url_path="download")
+    def download_document(self, request, public_id=None):
+        document = self.get_object()
+        if document.upload_status == Document.UploadStatus.PENDING:
+            return Response({"detail": "The candidate has not finished uploading this document."}, status=409)
+        url = private_document_url(request, document)
+        write_audit(actor=request.user, action="APPLICATION_DOCUMENT_ACCESSED", entity="Document", entity_id=document.public_id)
+        return Response({"download_url": url, "expires_in": 300, "file_name": document.file_name})
+
+    @action(detail=True, methods=("post",), url_path="review")
+    def review_document(self, request, public_id=None):
+        document = self.get_object()
+        decision = request.data.get("decision")
+        if decision not in (Document.UploadStatus.REVIEWED, Document.UploadStatus.REJECTED):
+            raise serializers.ValidationError({"decision": "Choose REVIEWED or REJECTED."})
+        if document.upload_status not in (Document.UploadStatus.UPLOADED, Document.UploadStatus.REJECTED):
+            raise serializers.ValidationError({"upload_status": "Only uploaded documents can be reviewed."})
+        document.upload_status = decision
+        document.reviewed_at = timezone.now()
+        document.reviewed_by = request.user
+        document.save(update_fields=("upload_status", "reviewed_at", "reviewed_by", "updated_at"))
+        write_audit(actor=request.user, action=f"DOCUMENT_{decision}", entity="Document", entity_id=document.public_id, metadata={"application_id": document.application.public_id if document.application else None})
+        if document.application and decision == Document.UploadStatus.REVIEWED:
+            remaining = Document.objects.filter(application=document.application, upload_status__in=(Document.UploadStatus.UPLOADED, Document.UploadStatus.PENDING, Document.UploadStatus.REJECTED)).exists()
+            if not remaining:
+                bgv = BackgroundVerification.objects.filter(application=document.application).first()
+                if bgv:
+                    bgv.status = BackgroundVerification.Status.COMPLETED
+                    bgv.completed_at = timezone.now()
+                    bgv.reviewer = request.user
+                    bgv.save(update_fields=("status", "completed_at", "reviewer", "updated_at"))
+                application = document.application
+                if application.current_status == Application.Status.DOCUMENTS_SUBMITTED:
+                    application.transition_to(Application.Status.BACKGROUND_VERIFICATION, request.user, "All requested documents were reviewed.")
+                    application.transition_to(Application.Status.BGV_COMPLETED, request.user, "Document review completed.")
+        return Response(DocumentAdminSerializer(document).data)
 
 
 class BGVAdminViewSet(ProtectedModelViewSet):
