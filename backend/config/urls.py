@@ -8,12 +8,13 @@ from rest_framework.routers import DefaultRouter
 from applications.storage import missing_storage_configuration, vercel_blob_configured
 
 from blog.views import AdminBlogViewSet
-from careers.views import AdminJobViewSet
+from careers.views import AdminContactEnquiryViewSet, AdminJobViewSet
 from consent.views import AdminConsentOverviewView, AdminConsentPolicyViewSet, AdminCookieCategoryViewSet, AdminCookieDefinitionViewSet
 from .admin_api import ApplicationAdminViewSet, AuditAdminViewSet, BGVAdminViewSet, CandidateAdminViewSet, DashboardView, DocumentAdminViewSet, InterviewAdminViewSet, JoiningAdminViewSet, NotificationAdminViewSet, OfferAdminViewSet, UserAdminViewSet
 
 
 router = DefaultRouter()
+router.register("contact-enquiries", AdminContactEnquiryViewSet, basename="admin-contact-enquiries")
 router.register("jobs", AdminJobViewSet, basename="admin-jobs")
 router.register("candidates", CandidateAdminViewSet, basename="admin-candidates")
 router.register("applications", ApplicationAdminViewSet, basename="admin-applications")

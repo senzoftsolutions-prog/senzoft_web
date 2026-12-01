@@ -6,6 +6,7 @@ import { PortalBrand } from "../components/ui/PortalBrand";
 
 const navigation = [
   { to: "/admin/dashboard", label: "Dashboard", icon: ChartNoAxesCombined, roles: ["SUPER_ADMIN"] },
+  { to: "/admin/contact-enquiries", label: "Contact enquiries", icon: MessageSquareText, roles: ["SUPER_ADMIN"] },
   { to: "/admin/jobs", label: "Jobs", icon: BriefcaseBusiness, roles: ["SUPER_ADMIN"] },
   { to: "/admin/candidates", label: "Candidates", icon: UsersRound, roles: ["SUPER_ADMIN"] },
   { to: "/admin/selected-candidates", label: "Selected candidates", icon: UserCheck, roles: ["SUPER_ADMIN"] },

@@ -254,6 +254,7 @@ export default function ContactPage() {
                   <option>Services</option>
                   <option>Technology</option>
                   <option>Partnership</option>
+                  <option>Appointment</option>
                   <option>Careers</option>
                   <option>Other</option>
                 </select>

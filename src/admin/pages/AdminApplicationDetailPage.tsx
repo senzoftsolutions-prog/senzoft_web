@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, CalendarClock, ExternalLink } from "lucide-react";
-import { Link, useParams } from "react-router-dom";
-import { getAdminAction, getAdminApplicationResume, getAdminRecord, getAdminResource, runAdminAction, type AdminApplication, type AdminDocument, type AdminInterview } from "../../services/api/admin";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { deleteAdminApplication, getAdminAction, getAdminApplicationResume, getAdminApplicationStatusDraft, getAdminRecord, getAdminResource, runAdminAction, type AdminApplication, type AdminDocument, type AdminInterview } from "../../services/api/admin";
 import { PrivateFileActions } from "../../components/ui/PrivateFileActions";
 import { AdminState, ConfirmDialog, formatDate, label, StatusBadge } from "../AdminUI";
 
@@ -48,6 +48,12 @@ const showSnapshotValue = (value: unknown): string => {
   return String(value);
 };
 
+const historyDateFormatter = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata", year: "numeric", month: "short", day: "numeric",
+  hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short",
+});
+const formatHistoryDate = (value: string) => historyDateFormatter.format(new Date(value));
+
 function localDateTimeMinimum() {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -57,12 +63,20 @@ type ScheduleType = "AI_SCREENING" | "TECHNICAL" | "HR" | "MANAGERIAL" | "OTHER"
 
 export default function AdminApplicationDetailPage() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [item, setItem] = useState<AdminApplication | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [reviewing, setReviewing] = useState("");
   const [next, setNext] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState("");
+  const [draftError, setDraftError] = useState("");
+  const [loadingDraft, setLoadingDraft] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [statusOutcome, setStatusOutcome] = useState<{ status: string; emailSent: boolean; at: string } | null>(null);
+  const statusEditorRef = useRef<HTMLElement>(null);
   const [interviewType, setInterviewType] = useState<ScheduleType>("AI_SCREENING");
   const [scheduledAt, setScheduledAt] = useState("");
   const [scheduleNote, setScheduleNote] = useState("");
@@ -78,8 +92,6 @@ export default function AdminApplicationDetailPage() {
   const [offerDetails, setOfferDetails] = useState("");
   const [issuingOffer, setIssuingOffer] = useState(false);
   const [hasOffer, setHasOffer] = useState(false);
-  const [focusSchedulerAfterLoad, setFocusSchedulerAfterLoad] = useState(false);
-  const schedulerRef = useRef<HTMLElement>(null);
 
   async function load() {
     setLoading(true);
@@ -108,12 +120,52 @@ export default function AdminApplicationDetailPage() {
   useEffect(() => { void load(); }, [id]);
 
   useEffect(() => {
-    if (loading || !focusSchedulerAfterLoad || !item || !["SHORTLISTED", "ROUND_2_SHORTLISTED"].includes(item.current_status)) return;
-    window.requestAnimationFrame(() => {
-      schedulerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      setFocusSchedulerAfterLoad(false);
-    });
-  }, [loading, focusSchedulerAfterLoad, item]);
+    if (!next) return;
+    let active = true;
+    statusEditorRef.current?.focus({ preventScroll: true });
+    statusEditorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    void getAdminApplicationStatusDraft(id, next)
+      .then(({ message }) => { if (active) setStatusMessage(message); })
+      .catch((reason: unknown) => {
+        if (active) setDraftError(reason instanceof Error ? reason.message : "Unable to load the default message. You can write your own.");
+      })
+      .finally(() => { if (active) setLoadingDraft(false); });
+    return () => { active = false; };
+  }, [id, next]);
+
+  function selectStatus(status: string) {
+    if (updatingStatus) return;
+    if (status === next) {
+      statusEditorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    setStatusOutcome(null);
+    setDraftError("");
+    setStatusMessage("");
+    setLoadingDraft(true);
+    setNext(status);
+  }
+
+  async function updateStatus(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!next || !statusMessage.trim() || updatingStatus || loadingDraft) return;
+    setUpdatingStatus(true);
+    setDraftError("");
+    try {
+      const updated = await runAdminAction<AdminApplication & { email_sent: boolean; status_changed_at: string }>(
+        "applications", id, "transition", { status: next, message: statusMessage.trim() },
+      );
+      setItem(updated);
+      setStatusOutcome({ status: updated.current_status, emailSent: updated.email_sent, at: updated.status_changed_at });
+      setNext(null);
+      if (next === "SHORTLISTED") setInterviewType("TECHNICAL");
+      if (next === "ROUND_2_SHORTLISTED") setInterviewType("HR");
+    } catch (reason) {
+      setDraftError(reason instanceof Error ? reason.message : "Unable to update this application.");
+    } finally {
+      setUpdatingStatus(false);
+    }
+  }
 
   const snapshot = item?.profile_snapshot ?? {};
   const canSchedule = Boolean(item);
@@ -191,7 +243,7 @@ export default function AdminApplicationDetailPage() {
           <Link className="admin-back" to="/admin/applications"><ArrowLeft /> Applications</Link>
           <span className="admin-kicker">Application review</span>
           <h1>{item?.candidate_name ?? "Application"}</h1>
-          <p>{item && `${item.job_title} ? ${item.id}`}</p>
+          <p>{item && `${item.job_title} · ${item.id}`}</p>
         </div>
         {item && <StatusBadge value={item.current_status} />}
       </header>
@@ -205,9 +257,9 @@ export default function AdminApplicationDetailPage() {
                 <h2>Next step</h2>
                 {recommended ? <p>Move this application to {label(recommended).toLowerCase()}.</p> :
                   workflowLink ? <p>{workflowLink[1]} for this application.</p> :
-                  <p>{item.current_status === "OFFER_ISSUED" ? "Waiting for the candidate?s offer decision." : "Current status: " + label(item.current_status)}</p>}
+                  <p>{item.current_status === "OFFER_ISSUED" ? "Waiting for the candidate’s offer decision." : "Current status: " + label(item.current_status)}</p>}
               </div>
-              {recommended && <button type="button" className="admin-btn admin-btn-primary" onClick={() => setNext(recommended)}>{label(recommended)}</button>}
+              {recommended && <button type="button" className="admin-btn admin-btn-primary" onClick={() => selectStatus(recommended)}>{label(recommended)}</button>}
               {workflowLink && <a className="admin-btn admin-btn-primary" href={`#${workflowLink[0]}`}>{workflowLink[1]}</a>}
               <nav className="admin-hiring-links" aria-label="Application sections">
                 <a href="#interview-planning">Schedule</a>
@@ -235,10 +287,15 @@ export default function AdminApplicationDetailPage() {
                 <div><dt>Recruiter</dt><dd>{item.recruiter_name || "Unassigned"}</dd></div>
                 <div><dt>Hiring manager</dt><dd>{item.hiring_manager_name || "Unassigned"}</dd></div>
               </dl>
+              <div className="admin-inline-actions">
+                {resultStatuses.filter((option) => ["APPLIED", "SHORTLISTED"].includes(option.value) && option.value !== recommended).map((option) => (
+                  <button type="button" key={option.value} className="admin-btn admin-btn-secondary" onClick={() => selectStatus(option.value)}>{option.label}</button>
+                ))}
+              </div>
               <details className="admin-more-statuses">
                 <summary>Other status changes</summary>
                 <label className="admin-status-select">Choose a status
-                  <select value="" onChange={(event) => event.target.value && setNext(event.target.value)}>
+                  <select value="" onChange={(event) => event.target.value && selectStatus(event.target.value)}>
                     <option value="">Select a status</option>
                     {[...resultStatuses, ...["DOCUMENTS_REQUESTED", "JOINING_PROCESS"].map((value) => ({ value, label: label(value) }))]
                       .filter((option) => option.value !== item.current_status)
@@ -247,7 +304,24 @@ export default function AdminApplicationDetailPage() {
                 </label>
               </details>
             </section>
-            {canSchedule && <section id="interview-planning" ref={schedulerRef} className="admin-card admin-card-full admin-interview-planning">
+            {(next || statusOutcome) && <section id="status-update" ref={statusEditorRef} tabIndex={-1} className="admin-card admin-card-full">
+              <div className="admin-card-header"><h2>{next ? `Update status to ${resultStatuses.find((option) => option.value === next)?.label ?? label(next)}` : "Status update"}</h2></div>
+              {statusOutcome && <p className={statusOutcome.emailSent ? "admin-form-success" : "admin-form-error"} role="status">
+                Status updated to {label(statusOutcome.status)} on {formatHistoryDate(statusOutcome.at)}. {statusOutcome.emailSent ? "Email sent to the candidate." : "Email could not be sent. The status change and message were saved."}
+              </p>}
+              {next && <form className="admin-form admin-status-editor" onSubmit={(event) => void updateStatus(event)}>
+                <p>To {item.candidate_email}</p>
+                <label>Candidate email message
+                  <textarea rows={5} maxLength={2000} required disabled={loadingDraft || updatingStatus} value={statusMessage} onChange={(event) => setStatusMessage(event.target.value)} placeholder={loadingDraft ? "Loading default message..." : "Write a message to the candidate"} />
+                </label>
+                {draftError && <p className="admin-form-error" role="alert">{draftError}</p>}
+                <div className="admin-inline-actions">
+                  <button type="button" className="admin-btn admin-btn-secondary" disabled={updatingStatus} onClick={() => setNext(null)}>Cancel</button>
+                  <button type="submit" className="admin-btn admin-btn-primary" disabled={loadingDraft || updatingStatus || !statusMessage.trim()}>{updatingStatus ? "Updating..." : "Update and send email"}</button>
+                </div>
+              </form>}
+            </section>}
+            {canSchedule && <section id="interview-planning" className="admin-card admin-card-full admin-interview-planning">
               <div className="admin-card-header"><div><span className="admin-kicker">Interview planning</span><h2><CalendarClock /> Schedule interview</h2></div>{interviewType !== "AI_SCREENING" && scheduledAt && <button type="button" className="admin-calendar-action" onClick={() => window.open(googleCalendarUrl(scheduledAt, interviewType, interviewFormat === "FACE_TO_FACE" ? locationAddress : meetingLink, scheduleNote), "_blank", "noopener,noreferrer")}>Open in Google Calendar <ExternalLink /></button>}</div>
               {item && (
                 <div className="admin-form admin-form-grid">
@@ -294,14 +368,22 @@ export default function AdminApplicationDetailPage() {
             </section>
             <section id="application-documents" className="admin-card admin-card-full">
               <div className="admin-card-header"><h2>Candidate documents</h2></div>
-              {!documents.length ? <p className="admin-empty-inline">Documents appear here after you move the application to Documents Requested and the candidate uploads them.</p> : documents.map((document) => <div className="admin-interview-notice" key={document.id}>
-                <strong>{document.file_name}</strong><p>{label(document.document_type)} · {label(document.upload_status)}{document.reviewed_by_name ? ` · Reviewed by ${document.reviewed_by_name}` : ""}</p>
-                {document.upload_status !== "PENDING" && <PrivateFileActions load={(preview) => getAdminAction<{ download_url: string }>("documents", document.id, "download", preview)} buttonClass="admin-btn admin-btn-secondary" mimeType={document.mime_type} />}
-                {canReviewDocuments && ["UPLOADED", "REJECTED"].includes(document.upload_status) && <div className="admin-form-actions">
-                  <button className="admin-btn admin-btn-primary" disabled={Boolean(reviewing)} onClick={() => void reviewDocument(document.id, "REVIEWED")}>Approve document</button>
-                  {document.upload_status === "UPLOADED" && <button className="admin-btn admin-btn-danger-outline" disabled={Boolean(reviewing)} onClick={() => void reviewDocument(document.id, "REJECTED")}>Reject document</button>}
-                </div>}
-              </div>)}
+              {!documents.length ? <p className="admin-empty-inline">No documents uploaded for this application.</p> : <ul className="admin-application-documents">
+                {documents.map((document) => <li className="admin-application-document" key={document.id}>
+                  <div className="admin-document-item">
+                    <strong>{document.file_name}</strong>
+                    <span>{label(document.document_type)}{document.reviewed_by_name ? ` · Reviewed by ${document.reviewed_by_name}` : ""}</span>
+                  </div>
+                  <StatusBadge value={document.upload_status} />
+                  <div className="admin-inline-actions">
+                    {document.upload_status !== "PENDING" && <PrivateFileActions load={(preview) => getAdminAction<{ download_url: string }>("documents", document.id, "download", preview)} buttonClass="admin-btn admin-btn-secondary" mimeType={document.mime_type} />}
+                    {canReviewDocuments && ["UPLOADED", "REJECTED"].includes(document.upload_status) && <>
+                      <button type="button" className="admin-btn admin-btn-primary" disabled={Boolean(reviewing)} onClick={() => void reviewDocument(document.id, "REVIEWED")}>Approve</button>
+                      {document.upload_status === "UPLOADED" && <button type="button" className="admin-btn admin-btn-danger-outline" disabled={Boolean(reviewing)} onClick={() => void reviewDocument(document.id, "REJECTED")}>Reject</button>}
+                    </>}
+                  </div>
+                </li>)}
+              </ul>}
             </section>
             {canReviewDocuments && <section id="application-offer" className="admin-card admin-card-full">
               <div className="admin-card-header"><h2>Offer</h2></div>
@@ -315,12 +397,37 @@ export default function AdminApplicationDetailPage() {
             </section>}
             <section id="recruitment-history" className="admin-card admin-card-full">
               <div className="admin-card-header"><h2>Recruitment timeline</h2></div>
-              <ol className="admin-timeline">{[...item.status_history].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)).map((entry, index) => <li key={`${entry.timestamp}-${index}`}><span /><div><strong>{label(entry.new_status)}</strong><p>{formatDate(entry.timestamp)} · {entry.changed_by}</p>{entry.reason && <blockquote>{entry.reason}</blockquote>}</div></li>)}</ol>
+              {item.status_history.length ? <ol className="admin-status-history">
+                {[...item.status_history].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)).reverse().map((entry, index) => (
+                  <li key={`${entry.timestamp}-${index}`}>
+                    <strong>{label(entry.new_status)}</strong>
+                    <div><time dateTime={entry.timestamp}>{formatHistoryDate(entry.timestamp)}</time>{entry.changed_by && <span>{entry.changed_by}</span>}</div>
+                    {entry.reason && <p>{entry.reason}</p>}
+                  </li>
+                ))}
+              </ol> : <p className="admin-empty-inline">No status changes yet.</p>}
+            </section>
+            <section className="admin-card admin-card-full">
+              <div className="admin-card-header"><h2>Delete application</h2></div>
+              <p>Permanently remove this application from the admin and candidate portals.</p>
+              <button type="button" className="admin-btn admin-btn-danger-outline" onClick={() => setConfirmDelete(true)}>Delete application</button>
             </section>
           </div>
         )}
       </AdminState>
-      <ConfirmDialog open={Boolean(next)} title={`${next ? label(next) : "Update application"}?`} description="This change is recorded in the recruitment history and sent to the candidate." confirmLabel={next ? label(next) : "Confirm"} destructive={Boolean(next && ["REJECTED", "CANCELLED", "NO_SHOW", "OFFER_DECLINED"].includes(next))} requireReason={Boolean(next && ["REJECTED", "CANCELLED", "ON_HOLD", "NO_SHOW", "OFFER_DECLINED"].includes(next))} onClose={() => setNext(null)} onConfirm={async (reason) => { if (!next) return; const targetStatus = next; await runAdminAction("applications", id, "transition", { status: targetStatus, reason }); if (targetStatus === "SHORTLISTED") { setInterviewType("TECHNICAL"); } else if (targetStatus === "ROUND_2_SHORTLISTED") { setInterviewType("HR"); } if (["SHORTLISTED", "ROUND_2_SHORTLISTED"].includes(targetStatus)) setFocusSchedulerAfterLoad(true); await load(); }} />
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Permanently delete this application?"
+        description={`This will remove ${item?.candidate_name ?? "the candidate"}’s application for ${item?.job_title ?? "this role"}, including its history, interviews, and any offer. The candidate profile and uploaded documents will remain. This cannot be undone.`}
+        confirmLabel="Delete application"
+        destructive
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={async () => {
+          await deleteAdminApplication(id);
+          navigate("/admin/applications", { replace: true, state: { applicationDeleted: true } });
+        }}
+      />
+
     </div>
   );
 }
