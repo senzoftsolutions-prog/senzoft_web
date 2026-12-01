@@ -175,6 +175,8 @@ export const getAdminResource = <T>(
 ) => apiRequest<Page<T>>(`admin/${resource}/${queryString(params)}`);
 export const getAdminRecord = <T>(resource: string, id: string) =>
   apiRequest<T>(`admin/${resource}/${encodeURIComponent(id)}/`);
+export const getAdminApplicationStatusDraft = (id: string, status: string) =>
+  apiRequest<{ message: string }>(`admin/applications/${encodeURIComponent(id)}/status-draft/?status=${encodeURIComponent(status)}`);
 export const deleteAdminApplication = (id: string) =>
   apiRequest<void>(`admin/applications/${encodeURIComponent(id)}/`, { method: "DELETE" });
 export const createAdminRecord = <T>(resource: string, body: unknown) =>

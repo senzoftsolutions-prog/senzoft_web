@@ -5,7 +5,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 from unittest.mock import MagicMock, patch
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 import tempfile
@@ -161,6 +161,32 @@ class RecruitmentFoundationTests(TestCase):
         )
         self.assertEqual(technical.status_code, 201)
         self.assertEqual(technical.data["interview_type"], Interview.Type.TECHNICAL)
+
+    @patch("notifications.email.send_transactional_email", side_effect=[1, RuntimeError("Provider unavailable")])
+    def test_admin_status_draft_persists_edited_message_and_reports_email_delivery(self, send):
+        application = Application.objects.create(candidate=self.candidate, job=self.job)
+        client = APIClient()
+        client.force_authenticate(self.superadmin)
+        url = f"/api/v1/admin/applications/{application.public_id}/"
+        draft = client.get(f"{url}status-draft/?status=SHORTLISTED")
+        self.assertEqual(draft.status_code, 200)
+        self.assertIn("shortlisted", draft.data["message"])
+        new_draft = client.get(f"{url}status-draft/?status=APPLIED")
+        self.assertIn(self.job.title, new_draft.data["message"])
+
+        message = "You are shortlisted for our engineering team. We will share the interview time soon."
+        updated = client.post(f"{url}transition/", {"status": "SHORTLISTED", "message": message}, format="json")
+        self.assertEqual(updated.status_code, 200)
+        self.assertTrue(updated.data["email_sent"])
+        self.assertEqual(send.call_args.kwargs["message"], message)
+        self.assertEqual(updated.data["status_history"][-1]["reason"], message)
+        self.assertEqual(datetime.fromisoformat(updated.json()["status_history"][-1]["timestamp"]), datetime.fromisoformat(updated.json()["status_changed_at"]))
+        self.assertEqual(Notification.objects.get(application=application).payload["message"], message)
+
+        saved = client.post(f"{url}transition/", {"status": "APPLIED", "message": new_draft.data["message"]}, format="json")
+        self.assertEqual(saved.status_code, 200)
+        self.assertFalse(saved.data["email_sent"])
+        self.assertEqual(saved.data["current_status"], "APPLIED")
 
     def test_admin_transition_endpoint_and_unauthorized_transition(self):
         application = Application.objects.create(candidate=self.candidate, job=self.job)
@@ -434,7 +460,7 @@ class RecruitmentFoundationTests(TestCase):
 
     def test_candidate_cannot_start_expired_interview(self):
         from django.utils import timezone
-        from datetime import timedelta
+        from datetime import datetime, timedelta
         application = Application.objects.create(candidate=self.candidate, job=self.job)
         interview = Interview.objects.create(application=application, interview_type=Interview.Type.AI_SCREENING, status=Interview.Status.READY, expires_at=timezone.now() - timedelta(minutes=1))
         client = APIClient()

@@ -104,3 +104,17 @@ class Job(TimeStampedModel):
 
     def __str__(self):
         return f"{self.public_id} {self.title}"
+
+
+class ContactEnquiry(TimeStampedModel):
+    name = models.CharField(max_length=100)
+    email = models.EmailField()
+    company = models.CharField(max_length=150)
+    country = models.CharField(max_length=2)
+    phone = models.CharField(max_length=20, blank=True)
+    enquiry_type = models.CharField(max_length=50)
+    message = models.TextField(max_length=5000)
+    email_sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")

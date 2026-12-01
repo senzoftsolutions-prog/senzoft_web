@@ -24,7 +24,7 @@ from careers.serializers import CandidateAdminSerializer, JobAdminSerializer
 from core.permissions import HasModuleRole, IsAdminPanelUser, IsSuperAdminRole
 from notifications.models import Notification
 from notifications.serializers import NotificationSerializer
-from notifications.email import send_application_attachment_notice, send_application_update, send_document_request_notice, send_interview_update, send_offer_notice, send_transactional_email
+from notifications.email import application_update_message, send_application_attachment_notice, send_application_update, send_document_request_notice, send_interview_update, send_offer_notice, send_transactional_email
 
 
 def model_serializer(model, excluded=()):
@@ -138,18 +138,32 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         serializer = self.get_serializer(page if page is not None else queryset, many=True)
         return self.get_paginated_response(serializer.data) if page is not None else Response(serializer.data)
 
+    @action(detail=True, methods=("get",), url_path="status-draft")
+    def status_draft(self, request, public_id=None):
+        application = self.get_object()
+        serializer = TransitionSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        target = Application.Status(serializer.validated_data["status"])
+        return Response({"message": application_update_message(application, target, target.label)})
+
     @action(detail=True, methods=("post",))
     def transition(self, request, public_id=None):
         application = self.get_object()
         serializer = TransitionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         target_status = serializer.validated_data["status"]
+        message = serializer.validated_data.get("message")
+        reason = serializer.validated_data.get("reason", "")
         try:
-            application.transition_to(target_status, request.user, serializer.validated_data.get("reason", ""), allow_any=True)
+            with transaction.atomic():
+                application = Application.objects.select_for_update().get(pk=application.pk)
+                history = application.transition_to(target_status, request.user, message or reason, allow_any=True)
         except DjangoValidationError as exc:
             raise serializers.ValidationError({"status": exc.messages}) from exc
         write_audit(actor=request.user, action="APPLICATION_STATUS_CHANGED", entity="Application", entity_id=application.public_id, metadata={"status": application.current_status})
-        send_application_update(application=application, status_label=application.get_current_status_display(), reason=serializer.validated_data.get("reason", ""))
+        email_sent = bool(send_application_update(
+            application=application, status_label=application.get_current_status_display(), reason=reason, message=message,
+        ))
         if application.current_status in (Application.Status.SELECTED, Application.Status.DOCUMENTS_REQUESTED):
             bgv, created = BackgroundVerification.objects.get_or_create(
                 application=application,
@@ -162,7 +176,11 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
                 bgv.reviewer = request.user
                 bgv.save(update_fields=("status", "requested_at", "completed_at", "reviewer", "updated_at"))
             send_document_request_notice(application=application)
-        return Response(self.get_serializer(application).data)
+        return Response({
+            **self.get_serializer(application).data,
+            "email_sent": email_sent,
+            "status_changed_at": history.timestamp,
+        })
 
     @action(detail=True, methods=("post",), url_path="schedule-interview")
     def schedule_interview(self, request, public_id=None):

@@ -1,6 +1,6 @@
 from rest_framework import serializers
 import re
-from .models import CandidateProfile, Job
+from .models import CandidateProfile, ContactEnquiry, Job
 
 
 class PublicJobSerializer(serializers.ModelSerializer):
@@ -110,3 +110,30 @@ class CandidateAdminSerializer(CandidateProfileSerializer):
             "linkedin_url", "portfolio_url", "applications_count", "latest_application_at",
             "latest_status", "created_at", "updated_at",
         )
+
+
+class ContactEnquirySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ContactEnquiry
+        fields = ("id", "name", "email", "company", "country", "phone", "enquiry_type", "message", "created_at", "email_sent_at")
+
+
+class ContactEnquirySubmissionSerializer(serializers.ModelSerializer):
+    name = serializers.CharField(min_length=2, max_length=100)
+    company = serializers.CharField(min_length=2, max_length=150)
+    country = serializers.RegexField(r"^[A-Z]{2}$")
+    enquiryType = serializers.CharField(source="enquiry_type", max_length=50)
+    message = serializers.CharField(min_length=10, max_length=5000)
+    consent = serializers.BooleanField(write_only=True)
+    website = serializers.CharField(write_only=True, allow_blank=True, required=False, max_length=200)
+
+    class Meta:
+        model = ContactEnquiry
+        fields = ("name", "email", "company", "country", "phone", "enquiryType", "message", "consent", "website")
+
+    def validate(self, attrs):
+        if attrs.pop("website", ""):
+            raise serializers.ValidationError("Unable to process this submission.")
+        if not attrs.pop("consent"):
+            raise serializers.ValidationError("Please confirm that we may respond to your enquiry.")
+        return attrs
