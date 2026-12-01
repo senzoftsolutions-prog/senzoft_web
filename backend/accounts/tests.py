@@ -85,6 +85,8 @@ class AdminAuthenticationTests(TestCase):
             "/api/v1/auth/verify-code/", {"challenge_id": request.data["challenge_id"], "code": "024680"}, format="json",
         )
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["user"]["role"], User.Role.CANDIDATE)
+        self.assertTrue(response.data["user"]["is_email_verified"])
         self.candidate.refresh_from_db()
         self.assertTrue(self.candidate.is_email_verified)
 

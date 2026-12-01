@@ -40,8 +40,8 @@ class VerifyLoginCodeView(APIView):
     def post(self, request):
         serializer = VerifyLoginCodeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        _user, tokens = verify_login_challenge(**serializer.validated_data)
-        return Response(tokens)
+        user, tokens = verify_login_challenge(**serializer.validated_data)
+        return Response({**tokens, "user": UserSerializer(user).data})
 
 
 class RequestLoginCodeView(APIView):

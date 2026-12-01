@@ -50,21 +50,21 @@ def challenge_payload(challenge: LoginVerification) -> dict:
 @transaction.atomic
 def issue_login_challenge(user: User, *, enforce_cooldown: bool = False) -> LoginVerification:
     now = timezone.now()
-    latest = LoginVerification.objects.filter(user=user, consumed_at__isnull=True).first()
-    if enforce_cooldown and latest:
-        elapsed = (now - latest.created_at).total_seconds()
-        if elapsed < RESEND_COOLDOWN_SECONDS:
-            raise Throttled(wait=RESEND_COOLDOWN_SECONDS - int(elapsed))
+    if enforce_cooldown:
+        latest = LoginVerification.objects.filter(user=user, consumed_at__isnull=True).values_list("created_at", flat=True).first()
+        if latest:
+            elapsed = (now - latest).total_seconds()
+            if elapsed < RESEND_COOLDOWN_SECONDS:
+                raise Throttled(wait=RESEND_COOLDOWN_SECONDS - int(elapsed))
 
     LoginVerification.objects.filter(user=user, consumed_at__isnull=True).update(consumed_at=now)
     code = f"{secrets.randbelow(1_000_000):06d}"
-    challenge = LoginVerification.objects.create(
+    challenge = LoginVerification(
         user=user,
-        code_digest="",
         expires_at=now + timedelta(minutes=CODE_TTL_MINUTES),
     )
     challenge.code_digest = _digest(challenge.id, code)
-    challenge.save(update_fields=("code_digest",))
+    challenge.save(force_insert=True)
     try:
         if not settings.DEBUG and settings.EMAIL_BACKEND in {
             "django.core.mail.backends.console.EmailBackend",
