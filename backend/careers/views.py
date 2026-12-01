@@ -67,7 +67,7 @@ class CandidateDashboardView(APIView):
         bgv = BackgroundVerification.objects.filter(candidate=profile).select_related("application__job").order_by("-updated_at").first()
         profile_values = [profile.name, profile.email, profile.phone, profile.location,
                           profile.address_line1, profile.city, profile.state, profile.postal_code, profile.country, profile.current_role,
-                          profile.years_of_experience is not None, profile.skills, profile.professional_summary,
+                          profile.experience_type or profile.years_of_experience is not None, profile.skills, profile.professional_summary,
                           profile.education, profile.experience, profile.resume_metadata]
         completed = sum(bool(value) for value in profile_values)
         return Response({

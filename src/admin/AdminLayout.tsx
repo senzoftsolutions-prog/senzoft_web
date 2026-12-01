@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { NavLink, Navigate, Outlet, useNavigate } from "react-router-dom";
-import { BriefcaseBusiness, ChartNoAxesCombined, ClipboardList, Cookie, FileText, LogOut, Menu, MessageSquareText, UserRoundCog, UsersRound, Video, X } from "lucide-react";
+import { BriefcaseBusiness, ChartNoAxesCombined, ClipboardList, Cookie, FileText, LogOut, Menu, MessageSquareText, UserCheck, UserRoundCog, UsersRound, Video, X } from "lucide-react";
 import { useAdminAuth } from "./AdminAuth";
 import { PortalBrand } from "../components/ui/PortalBrand";
 
@@ -8,6 +8,7 @@ const navigation = [
   { to: "/admin/dashboard", label: "Dashboard", icon: ChartNoAxesCombined, roles: ["SUPER_ADMIN"] },
   { to: "/admin/jobs", label: "Jobs", icon: BriefcaseBusiness, roles: ["SUPER_ADMIN"] },
   { to: "/admin/candidates", label: "Candidates", icon: UsersRound, roles: ["SUPER_ADMIN"] },
+  { to: "/admin/selected-candidates", label: "Selected candidates", icon: UserCheck, roles: ["SUPER_ADMIN"] },
   { to: "/admin/applications", label: "Applications", icon: ClipboardList, roles: ["SUPER_ADMIN"] },
   { to: "/admin/interviews", label: "Interviews", icon: Video, roles: ["SUPER_ADMIN"] },
   { to: "/admin/documents", label: "Documents", icon: FileText, roles: ["SUPER_ADMIN"] },

@@ -5,7 +5,7 @@ from .views import (
     CandidateInterviewDetailView, CandidateInterviewListView,
     CandidateJoiningListView, CandidateOfferAcceptView, CandidateOfferDeclineView,
     CandidateOfferDetailView, CandidateOfferListView, CandidateResumeObjectUploadView, CandidateResumeUploadRequestView, CandidateResumeView, PrivateResumeDownloadView,
-    CandidateBgvDocumentUploadRequestView, CandidateBgvDocumentCompleteView, CandidateBgvDocumentView,
+    CandidateBgvDocumentUploadRequestView, CandidateBgvDocumentObjectUploadView, CandidateBgvDocumentCompleteView, CandidateBgvDocumentView,
 )
 from .interview_views import CandidateInterviewCompleteView, CandidateInterviewIntegrityView, CandidateInterviewResponseView, CandidateInterviewSessionView, CandidateInterviewStartView
 
@@ -22,6 +22,7 @@ urlpatterns = [
     path("candidates/me/interviews/<str:interview_id>/complete/", CandidateInterviewCompleteView.as_view(), name="candidate-interview-complete"),
     path("candidates/me/documents/", CandidateDocumentListView.as_view(), name="candidate-documents"),
     path("candidates/me/bgv-documents/upload-request/", CandidateBgvDocumentUploadRequestView.as_view(), name="candidate-bgv-document-upload-request"),
+    path("candidates/me/bgv-documents/upload-object/", CandidateBgvDocumentObjectUploadView.as_view(), name="candidate-bgv-document-upload-object"),
     path("candidates/me/bgv-documents/complete/", CandidateBgvDocumentCompleteView.as_view(), name="candidate-bgv-document-complete"),
     path("candidates/me/bgv-documents/<str:document_id>/download/", CandidateBgvDocumentView.as_view(), name="candidate-bgv-document-download"),
     path("candidates/me/bgv-documents/<str:document_id>/", CandidateBgvDocumentView.as_view(), name="candidate-bgv-document"),

@@ -5,7 +5,6 @@ import {
   Bell,
   BriefcaseBusiness,
   CalendarDays,
-  Download,
   FileText,
   Pencil,
   Plus,
@@ -19,6 +18,7 @@ import {
   completeBgvDocumentUpload,
   deleteBgvDocument,
   deleteResume,
+  decideOffer,
   getCandidateApplication,
   getCandidateDashboard,
   getOffer,
@@ -39,6 +39,7 @@ import {
   uploadBgvDocumentObject,
   type CandidateApplication,
   type CandidateDashboard,
+  type CandidateInterview,
   type CandidateNotification,
   type CandidateProfile,
   type BgvDocumentType,
@@ -50,7 +51,9 @@ import {
   formatDate,
   label,
 } from "../CandidateUI";
+import { PrivateFileActions } from "../../components/ui/PrivateFileActions";
 import CandidateInterviewRoomPage from "./CandidateInterviewRoomPage";
+import { getPublishedJobs, type ApiJob } from "../../services/api/jobs";
 
 function useLoad<T>(loader: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null);
@@ -79,6 +82,31 @@ const heading = (kicker: string, title: string, copy: string) => (
     <p>{copy}</p>
   </header>
 );
+
+function candidateCalendarUrl(interview: CandidateInterview) {
+  if (!interview.scheduled_at) return "";
+  const start = new Date(interview.scheduled_at);
+  const stamp = (date: Date) => date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const config = interview.configuration ?? {};
+  const duration = typeof config.duration_minutes === "number" ? config.duration_minutes : 60;
+  const end = new Date(start.getTime() + duration * 60 * 1000);
+  const faceToFace = config.interview_format === "FACE_TO_FACE";
+  const location = faceToFace ? String(config.location_address || "") : "";
+  const details = [
+    interview.instructions,
+    config.meeting_link ? `${faceToFace ? "Location map" : "Meeting link"}: ${String(config.meeting_link)}` : "",
+    config.contact_person ? `Contact: ${String(config.contact_person)}${config.contact_phone ? ` · ${String(config.contact_phone)}` : ""}` : "",
+  ].filter(Boolean).join("\n");
+  const round = config.round ? `Round ${String(config.round)} · ` : "";
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: `${round}${label(interview.interview_type)} interview · ${interview.job_title}`,
+    dates: `${stamp(start)}/${stamp(end)}`,
+    details,
+    location,
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
 const terminal = new Set([
   "JOINED",
   "REJECTED",
@@ -127,6 +155,16 @@ function ProfileHero({
 export function CandidateDashboardPage() {
   const dashboard = useLoad<CandidateDashboard>(getCandidateDashboard);
   const profile = useLoad<CandidateProfile>(getProfile);
+  const openings = useLoad(async () => {
+    let page = await getPublishedJobs();
+    const allJobs = [...page.results];
+    while (page.next) {
+      const nextPage = new URL(page.next, window.location.origin);
+      page = await getPublishedJobs(nextPage.searchParams.toString());
+      allJobs.push(...page.results);
+    }
+    return allJobs;
+  });
   return (
     <section className="candidate-overview">
       <CandidateState
@@ -161,6 +199,19 @@ export function CandidateDashboardPage() {
                 <span>Unread updates</span>
               </article>
             </div>
+            <section className="candidate-card candidate-openings">
+              <div className="candidate-section-title">
+                <div>
+                  <p className="candidate-kicker">Explore opportunities</p>
+                  <h2>Current openings</h2>
+                  <p>Browse every role currently open at SENZOFT.</p>
+                </div>
+                <Link className="candidate-text-link" to="/careers/openings">View careers page <ArrowRight /></Link>
+              </div>
+              {openings.loading && <p>Loading current openings…</p>}
+              {openings.error && <div role="alert"><p>{openings.error}</p><button className="candidate-btn secondary" onClick={() => void openings.load()}>Try again</button></div>}
+              {openings.data && (openings.data.length ? <div className="candidate-openings-list">{openings.data.map((job) => <CandidateOpeningCard key={job.id} job={job} />)}</div> : <p>There are no current openings right now. Check back soon.</p>)}
+            </section>
             <div className="candidate-dashboard-columns">
               <section className="candidate-card">
                 <div className="candidate-section-title">
@@ -238,13 +289,13 @@ export function CandidateDashboardPage() {
             <section className="candidate-card candidate-recent">
               <div className="candidate-section-title">
                 <h2>Recent updates</h2>
-                <Link to="/candidate/applications">All applications</Link>
+                <Link to="/candidate/notifications">All updates</Link>
               </div>
               {dashboard.data.recent_updates.length ? (
                 dashboard.data.recent_updates.map((item) => (
                   <div className="candidate-update-row" key={item.public_id}>
                     <div>
-                      <strong>{item.job__title}</strong>
+                      <Link to={`/candidate/applications/${item.public_id}`}><strong>{item.job__title}</strong></Link>
                       <span>Updated {formatDate(item.updated_at)}</span>
                     </div>
                     <CandidateStatus value={item.current_status} />
@@ -258,6 +309,20 @@ export function CandidateDashboardPage() {
         )}
       </CandidateState>
     </section>
+  );
+}
+
+function CandidateOpeningCard({ job }: { job: ApiJob }) {
+  const experience = `${job.minimum_experience}–${job.maximum_experience ?? `${job.minimum_experience}+`} years`;
+  return (
+    <article className="candidate-opening-row">
+      <div>
+        <h3><Link to={`/careers/openings/${job.id}`}>{job.title}</Link></h3>
+        <p>{job.department} · {job.location} · {label(job.work_mode)} · {experience}</p>
+        {job.application_deadline && <small>Apply by {formatDate(job.application_deadline)}</small>}
+      </div>
+      <Link className="candidate-btn primary" to={`/careers/openings/${job.id}`}>View role</Link>
+    </article>
   );
 }
 
@@ -359,27 +424,30 @@ export function CandidateEventsPage() {
               <h2>Interviews</h2>
               {state.data.interviews.length ? (
                 state.data.interviews.map((item) => (
-                  <Link
+                  <article
                     className="candidate-event-row"
-                    to={`/candidate/interviews/${item.id}`}
                     key={item.id}
                   >
                     <CalendarDays />
                     <div>
-                      <strong>
+                      <Link to={item.interview_type === "AI_SCREENING" ? `/candidate/interviews/${item.id}` : `/candidate/applications/${item.application_id}`}><strong>
                         {item.interview_type === "AI_SCREENING"
                           ? "First-round AI pre-screening"
-                          : `${label(item.interview_type)} interview`}
-                      </strong>
-                      <span>
-                        {item.job_title} ·{" "}
-                        {item.scheduled_at
-                          ? formatDate(item.scheduled_at)
-                          : "Available now"}
-                      </span>
+                          : `${item.configuration?.round ? `Round ${String(item.configuration.round)} · ` : ""}${label(item.interview_type)} interview`}
+                      </strong></Link>
+                      <span>{item.job_title}</span>
+                      <span><strong>Date and time:</strong> {item.scheduled_at ? formatDate(item.scheduled_at) : "To be confirmed"}</span>
+                      {typeof item.configuration?.interview_format === "string" && <span><strong>Format:</strong> {item.configuration.interview_format === "FACE_TO_FACE" ? `Face to face · ${String(item.configuration.location_address || "")}` : "Online"}</span>}
+                      {typeof item.configuration?.meeting_link === "string" && item.configuration.meeting_link && <>
+                        <span className="candidate-meeting-url"><strong>{item.configuration.interview_format === "FACE_TO_FACE" ? "Location link:" : "Meeting link:"}</strong> {item.configuration.meeting_link}</span>
+                        <a className="candidate-btn primary candidate-interview-action" href={item.configuration.meeting_link} target="_blank" rel="noreferrer">{item.configuration.interview_format === "FACE_TO_FACE" ? "Open location" : "Open meeting"}</a>
+                      </>}
+                      {typeof item.configuration?.contact_person === "string" && item.configuration.contact_person && <span>Contact: {item.configuration.contact_person}{item.configuration.contact_phone ? ` · ${String(item.configuration.contact_phone)}` : ""}</span>}
+                      {item.instructions && <span>{item.instructions}</span>}
+                      {item.interview_type !== "AI_SCREENING" && item.scheduled_at && <button className="candidate-btn secondary candidate-interview-action" onClick={() => window.open(candidateCalendarUrl(item), "_blank", "noopener,noreferrer")}>Add to Google Calendar</button>}
                     </div>
                     <CandidateStatus value={item.status} />
-                  </Link>
+                  </article>
                 ))
               ) : (
                 <p>No interviews scheduled.</p>
@@ -389,16 +457,16 @@ export function CandidateEventsPage() {
               <h2>Offers</h2>
               {state.data.offers.length ? (
                 state.data.offers.map((item) => (
-                  <article className="candidate-event-row" key={item.id}>
+                  <Link className="candidate-event-row" to={`/candidate/offers/${item.id}`} key={item.id}>
                     <FileText />
                     <div>
                       <strong>{item.job_title}</strong>
                       <span>
-                        Offer letters are delivered to your registered email.
+                        Review and sign by {item.expires_at ? formatDate(item.expires_at) : "the stated expiry date"}.
                       </span>
                     </div>
                     <CandidateStatus value={item.status} />
-                  </article>
+                  </Link>
                 ))
               ) : (
                 <p>No offer updates.</p>
@@ -465,9 +533,6 @@ export function CandidateProfilePage() {
             </div>
             <ProfileSummary profile={state.data} />
             <ResumePanel profile={state.data} onChanged={state.load} />
-            {dashboard.data.documents_enabled && (
-              <BgvPanel dashboard={dashboard.data} />
-            )}
             {editing && (
               <ProfileEditor
                 profile={state.data}
@@ -497,13 +562,16 @@ function ProfileSummary({ profile }: { profile: CandidateProfile }) {
             <dd>{profile.current_role || "Not provided"}</dd>
           </div>
           <div>
-            <dt>Experience</dt>
+            <dt>Experience level</dt>
             <dd>
-              {profile.years_of_experience === null
-                ? "Not provided"
-                : `${profile.years_of_experience} years`}
+              {profile.experience_type === "FRESHER"
+                ? "Fresher"
+                : profile.experience_type === "EXPERIENCED"
+                  ? `${profile.years_of_experience ?? 0} years total · ${profile.relevant_years_experience ?? 0} years relevant`
+                  : "Not provided"}
             </dd>
           </div>
+          {profile.experience_type === "EXPERIENCED" && <div className="wide"><dt>Relevant work experience</dt><dd>{profile.relevant_experience_summary || "Not provided"}</dd></div>}
           <div className="wide">
             <dt>Summary</dt>
             <dd>{profile.professional_summary || "Not provided"}</dd>
@@ -518,7 +586,7 @@ function ProfileSummary({ profile }: { profile: CandidateProfile }) {
         </div>
       </section>
       <section className="candidate-card">
-        <h2>Postal address</h2>
+        <h2>Current address</h2>
         <p>
           {[
             profile.address_line1,
@@ -531,7 +599,27 @@ function ProfileSummary({ profile }: { profile: CandidateProfile }) {
             .filter(Boolean)
             .join(", ") || "Not provided"}
         </p>
-        <small>Used for approved offer-letter and welcome-kit delivery.</small>
+        <small>Used as your current contact address.</small>
+      </section>
+      <section className="candidate-card">
+        <h2>Permanent address (Aadhaar)</h2>
+        <p>{[
+          profile.permanent_address_line1,
+          profile.permanent_address_line2,
+          profile.permanent_city,
+          profile.permanent_state,
+          profile.permanent_postal_code,
+          profile.permanent_country,
+        ].filter(Boolean).join(", ") || "Not provided"}</p>
+      </section>
+      <section className="candidate-card">
+        <h2>Identity documents</h2>
+        <dl className="candidate-profile-dl">
+          <div><dt>Aadhaar</dt><dd>{profile.aadhaar_number ? `•••• •••• ${profile.aadhaar_number.slice(-4)}` : "Not provided"}</dd></div>
+          <div><dt>PAN</dt><dd>{profile.pan_number ? `••••••${profile.pan_number.slice(-4)}` : "Not provided"}</dd></div>
+          <div><dt>Passport</dt><dd>{profile.passport_available ? `Available${profile.passport_number ? ` · •••••${profile.passport_number.slice(-3)}` : " · number not provided"}` : "Not available"}</dd></div>
+        </dl>
+        <small>Identity numbers are masked in this profile view. You can update them using Edit profile.</small>
       </section>
       <section className="candidate-card">
         <h2>Work experience</h2>
@@ -684,8 +772,21 @@ function ProfileEditor({
           state: draft.state,
           postal_code: draft.postal_code,
           country: draft.country,
+          permanent_address_line1: draft.permanent_address_line1,
+          permanent_address_line2: draft.permanent_address_line2,
+          permanent_city: draft.permanent_city,
+          permanent_state: draft.permanent_state,
+          permanent_postal_code: draft.permanent_postal_code,
+          permanent_country: draft.permanent_country,
+          aadhaar_number: draft.aadhaar_number,
+          pan_number: draft.pan_number,
+          passport_available: draft.passport_available,
+          passport_number: draft.passport_available ? draft.passport_number : "",
           current_role: draft.current_role,
           years_of_experience: draft.years_of_experience,
+          experience_type: draft.experience_type,
+          relevant_years_experience: draft.relevant_years_experience,
+          relevant_experience_summary: draft.relevant_experience_summary,
           professional_summary: draft.professional_summary,
           skills: draft.skills,
           experience: draft.experience,
@@ -877,6 +978,7 @@ function ProfileFields({
             Phone
             <input
               type="tel"
+              required
               value={draft.phone}
               onChange={(e) => set("phone", e.target.value)}
             />
@@ -889,32 +991,47 @@ function ProfileFields({
             />
           </label>
           <label>
+            Experience level
+            <select required value={draft.experience_type} onChange={(e) => {
+              const level = e.target.value as CandidateProfile["experience_type"];
+              set("experience_type", level);
+              if (level === "FRESHER") {
+                set("years_of_experience", null);
+                set("relevant_years_experience", null);
+                set("relevant_experience_summary", "");
+              }
+            }}>
+              <option value="">Choose experience level</option>
+              <option value="FRESHER">Fresher</option>
+              <option value="EXPERIENCED">Experienced</option>
+            </select>
+          </label>
+          <label>
             Current role
             <input
               value={draft.current_role}
               onChange={(e) => set("current_role", e.target.value)}
             />
           </label>
-          <label>
-            Years of experience
-            <input
-              type="number"
-              min="0"
-              max="70"
-              step=".5"
-              value={draft.years_of_experience ?? ""}
-              onChange={(e) =>
-                set(
-                  "years_of_experience",
-                  e.target.value ? Number(e.target.value) : null,
-                )
-              }
-            />
-          </label>
+          {draft.experience_type === "EXPERIENCED" && <>
+            <label>
+              Total years of experience
+              <input type="number" required min="0" max="70" step=".5" value={draft.years_of_experience ?? ""} onChange={(e) => set("years_of_experience", e.target.value ? Number(e.target.value) : null)} />
+            </label>
+            <label>
+              Relevant years of experience
+              <input type="number" required min="0" max={draft.years_of_experience ?? 70} step=".5" value={draft.relevant_years_experience ?? ""} onChange={(e) => set("relevant_years_experience", e.target.value ? Number(e.target.value) : null)} />
+            </label>
+            <label className="wide">
+              Work experience relevant to this role
+              <textarea rows={4} required value={draft.relevant_experience_summary} onChange={(e) => set("relevant_experience_summary", e.target.value)} placeholder="Summarize your relevant responsibilities, skills and outcomes." />
+            </label>
+          </>}
           <label className="wide">
             Professional summary
             <textarea
               rows={4}
+              required
               value={draft.professional_summary}
               onChange={(e) => set("professional_summary", e.target.value)}
             />
@@ -937,7 +1054,7 @@ function ProfileFields({
           </label>
         </div>
       </EditorSection>
-      <EditorSection title="Postal address">
+      <EditorSection title="Current address">
         <div className="candidate-editor-grid">
           <label className="wide">
             Address line 1
@@ -992,6 +1109,44 @@ function ProfileFields({
               onChange={(e) => set("country", e.target.value)}
             />
           </label>
+        </div>
+      </EditorSection>
+      <EditorSection title="Permanent address (as on Aadhaar)">
+        <div className="candidate-editor-grid">
+          <label className="wide">
+            Address line 1
+            <input value={draft.permanent_address_line1} onChange={(e) => set("permanent_address_line1", e.target.value)} />
+          </label>
+          <label className="wide">
+            Address line 2
+            <input value={draft.permanent_address_line2} onChange={(e) => set("permanent_address_line2", e.target.value)} />
+          </label>
+          <label>City<input value={draft.permanent_city} onChange={(e) => set("permanent_city", e.target.value)} /></label>
+          <label>State / province<input value={draft.permanent_state} onChange={(e) => set("permanent_state", e.target.value)} /></label>
+          <label>Postal code<input value={draft.permanent_postal_code} onChange={(e) => set("permanent_postal_code", e.target.value)} /></label>
+          <label>Country<input value={draft.permanent_country} onChange={(e) => set("permanent_country", e.target.value)} /></label>
+        </div>
+      </EditorSection>
+      <EditorSection title="Identity information">
+        <div className="candidate-editor-grid">
+          <label>
+            Aadhaar number
+            <input inputMode="numeric" autoComplete="off" maxLength={12} value={draft.aadhaar_number} onChange={(e) => set("aadhaar_number", e.target.value)} />
+          </label>
+          <label>
+            PAN number
+            <input autoComplete="off" maxLength={10} value={draft.pan_number} onChange={(e) => set("pan_number", e.target.value.toUpperCase())} />
+          </label>
+          <label className="candidate-checkbox-field">
+            <input type="checkbox" checked={draft.passport_available} onChange={(e) => set("passport_available", e.target.checked)} />
+            I have a valid passport
+          </label>
+          {draft.passport_available && (
+            <label>
+              Passport number
+              <input autoComplete="off" value={draft.passport_number} onChange={(e) => set("passport_number", e.target.value.toUpperCase())} />
+            </label>
+          )}
         </div>
       </EditorSection>
     </>
@@ -1082,19 +1237,6 @@ function ResumePanel({
       setBusy(false);
     }
   };
-  const download = async () => {
-    setBusy(true);
-    try {
-      const result = await getResumeDownload();
-      window.location.assign(result.download_url);
-    } catch (reason) {
-      setMessage(
-        reason instanceof Error ? reason.message : "Unable to download résumé.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
   const remove = async () => {
     if (!window.confirm("Remove your stored résumé?")) return;
     setBusy(true);
@@ -1124,16 +1266,7 @@ function ResumePanel({
         {message && <span role="status">{message}</span>}
       </div>
       <div>
-        {exists && (
-          <button
-            className="candidate-btn secondary"
-            disabled={busy}
-            onClick={() => void download()}
-          >
-            <Download />
-            Download résumé
-          </button>
-        )}
+        {exists && <PrivateFileActions load={getResumeDownload} buttonClass="candidate-btn secondary" mimeType={String(profile.resume_metadata.mime_type ?? "")} disabled={busy} />}
         <label className="candidate-btn primary">
           <Upload />
           {busy ? "Working…" : exists ? "Upload new résumé" : "Upload résumé"}
@@ -1159,15 +1292,27 @@ function ResumePanel({
     </section>
   );
 }
+const bgvUploadTypes: { type: BgvDocumentType; title: string }[] = [
+  { type: "AADHAAR", title: "Aadhaar card" },
+  { type: "PAN", title: "PAN card" },
+  { type: "TENTH_CERTIFICATE", title: "10th certificate" },
+  { type: "TWELFTH_CERTIFICATE", title: "12th certificate" },
+  { type: "DEGREE_CERTIFICATE", title: "Degree certificate" },
+  { type: "ADDRESS_PROOF", title: "Address proof" },
+  { type: "IDENTITY", title: "Other identity document" },
+  { type: "EDUCATION", title: "Other education document" },
+  { type: "EXPERIENCE", title: "Experience document" },
+  { type: "OTHER", title: "Other requested document" },
+];
+
 function BgvPanel({ dashboard }: { dashboard: CandidateDashboard }) {
   const documents = useLoad(listDocuments);
-  const [documentType, setDocumentType] = useState<BgvDocumentType>("IDENTITY");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const completed = dashboard.bgv_status === "COMPLETED";
   const rows = documents.data?.results || [];
 
-  const upload = async (file?: File) => {
+  const upload = async (file: File | undefined, documentType: BgvDocumentType) => {
     if (!file) return;
     setBusy(true);
     setMessage("");
@@ -1180,21 +1325,6 @@ function BgvPanel({ dashboard }: { dashboard: CandidateDashboard }) {
     } catch (reason) {
       setMessage(
         reason instanceof Error ? reason.message : "Unable to upload document.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-  const download = async (document: CandidateDocument) => {
-    setBusy(true);
-    try {
-      const result = await getBgvDocumentDownload(document.id);
-      window.location.assign(result.download_url);
-    } catch (reason) {
-      setMessage(
-        reason instanceof Error
-          ? reason.message
-          : "Unable to download document.",
       );
     } finally {
       setBusy(false);
@@ -1223,84 +1353,35 @@ function BgvPanel({ dashboard }: { dashboard: CandidateDashboard }) {
       </div>
       <CandidateStatus value={dashboard.bgv_status || "REQUESTED"} />
       <p>
-        Upload only the documents requested by the recruitment team. For
+        Upload each requested document in its own section. Add your Aadhaar card, PAN card, education certificates, and any other requested files. For
         questions, contact{" "}
         <a href={`mailto:${dashboard.recruitment_email}`}>
           {dashboard.recruitment_email}
         </a>
         .
       </p>
-      {!completed && (
-        <div className="candidate-bgv-upload">
-          <label>
-            Document category
-            <select
-              value={documentType}
-              onChange={(event) =>
-                setDocumentType(event.target.value as BgvDocumentType)
-              }
-            >
-              <option value="IDENTITY">Identity document</option>
-              <option value="ADDRESS_PROOF">Address proof</option>
-              <option value="EDUCATION">Education document</option>
-              <option value="EXPERIENCE">Experience document</option>
-              <option value="OTHER">Other requested document</option>
-            </select>
-          </label>
-          <label className="candidate-btn primary">
-            <Upload />
-            {busy ? "Uploading…" : "Upload document"}
-            <input
-              type="file"
-              hidden
-              disabled={busy}
-              accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-              onChange={(event) => void upload(event.target.files?.[0])}
-            />
-          </label>
-          <small>PDF, JPG, PNG, DOC, or DOCX; maximum 10 MB.</small>
-        </div>
-      )}
       {message && <p role="status">{message}</p>}
       {documents.loading && <p>Loading documents…</p>}
       {documents.error && <p role="alert">{documents.error}</p>}
-      <div className="candidate-bgv-documents">
-        {rows.map((document) => (
-          <article key={document.id} className="candidate-document-row">
-            <FileText />
-            <div>
-              <strong>{document.file_name}</strong>
-              <span>
-                {label(document.document_type)} ·{" "}
-                {label(document.upload_status)}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="candidate-btn secondary"
-              disabled={busy}
-              onClick={() => void download(document)}
-            >
-              <Download />
-              Download
-            </button>
-            {!completed && (
-              <button
-                type="button"
-                className="candidate-btn danger"
-                disabled={busy}
-                onClick={() => void remove(document)}
-              >
-                <Trash2 />
-                Remove
-              </button>
-            )}
-          </article>
-        ))}
-        {!documents.loading && rows.length === 0 && (
-          <p>No background verification documents uploaded yet.</p>
-        )}
+      <div className="candidate-bgv-upload-grid">
+        {bgvUploadTypes.map(({ type, title }) => {
+          const matchingDocuments = rows.filter((document) => document.document_type === type);
+          return <article key={type} className="candidate-bgv-upload-card">
+            <header><div><strong>{title}</strong><span>{matchingDocuments.length ? `${matchingDocuments.length} file${matchingDocuments.length === 1 ? "" : "s"} uploaded` : "No file uploaded"}</span></div></header>
+            {matchingDocuments.map((document) => <div key={document.id} className="candidate-document-row">
+              <FileText />
+              <div><strong>{document.file_name}</strong><span>{label(document.upload_status)}{document.uploaded_at ? ` · ${formatDate(document.uploaded_at)}` : ""}</span></div>
+              {document.upload_status !== "PENDING" && <PrivateFileActions load={(preview) => getBgvDocumentDownload(document.id, preview)} buttonClass="candidate-btn secondary" mimeType={document.mime_type} disabled={busy} />}
+              {!completed && <button type="button" className="candidate-btn danger" disabled={busy} onClick={() => void remove(document)}><Trash2 />Remove</button>}
+            </div>)}
+            {!completed && <label className="candidate-btn primary">
+              <Upload />{busy ? "Uploading…" : matchingDocuments.length ? "Upload another" : "Upload file"}
+              <input type="file" hidden disabled={busy} accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void upload(file, type); }} />
+            </label>}
+          </article>;
+        })}
       </div>
+      <small className="candidate-bgv-file-note">PDF, JPG, PNG, DOC, or DOCX; maximum 10 MB per file.</small>
     </section>
   );
 }
@@ -1318,25 +1399,18 @@ export function CandidateApplicationDetailPage() {
       <CandidateState {...state} empty={!state.data} onRetry={state.load}>
         {state.data && (
           <>
-            <article className="candidate-card application-summary">
+            <article className="candidate-card candidate-current-update">
               <div>
-                <span>Application ID</span>
-                <strong>{state.data.id}</strong>
-              </div>
-              <div>
-                <span>Job ID</span>
-                <strong>{state.data.job}</strong>
-              </div>
-              <div>
-                <span>Applied</span>
-                <strong>{formatDate(state.data.applied_at)}</strong>
-              </div>
-              <div>
-                <span>Status</span>
+                <p className="candidate-kicker">Current status</p>
                 <CandidateStatus value={state.data.current_status} />
+                <p>Applied {formatDate(state.data.applied_at)}</p>
               </div>
+              {["SELECTED", "DOCUMENTS_REQUESTED", "DOCUMENTS_SUBMITTED", "BACKGROUND_VERIFICATION", "BGV_COMPLETED"].includes(state.data.current_status) &&
+                <Link className="candidate-btn primary" to="/candidate/documents">View documents</Link>}
+              {["OFFER_ISSUED", "OFFER_ACCEPTED", "JOINING_PROCESS"].includes(state.data.current_status) &&
+                <Link className="candidate-btn primary" to="/candidate/events">View offer and joining details</Link>}
             </article>
-            {state.data.latest_interview &&
+            {state.data.latest_interview?.interview_type === "AI_SCREENING" &&
               ["READY", "SCHEDULED", "CREATED", "IN_PROGRESS"].includes(
                 state.data.latest_interview.status,
               ) && (
@@ -1360,28 +1434,55 @@ export function CandidateApplicationDetailPage() {
                 </section>
               )}
             <section className="candidate-card">
-              <h2>Recruitment timeline</h2>
-              <ol className="candidate-timeline">
-                {state.data.status_history.map((item, index) => (
-                  <li
-                    key={`${item.new_status}-${item.timestamp}`}
-                    className={
-                      index === state.data!.status_history.length - 1
-                        ? "current"
-                        : "complete"
-                    }
-                  >
-                    <span>
-                      {index === state.data!.status_history.length - 1
-                        ? "Current"
-                        : "Completed"}
-                    </span>
-                    <strong>{label(item.new_status)}</strong>
-                    <time>{formatDate(item.timestamp)}</time>
-                    {item.reason && <p>{item.reason}</p>}
-                  </li>
-                ))}
-              </ol>
+              <h2>Application updates</h2>
+              {state.data.status_history.length ? (
+                <ol className="candidate-timeline">
+                  {[...state.data.status_history].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)).map((item, index) => (
+                    <li key={`${item.new_status}-${item.timestamp}-${index}`} className={index === 0 ? "current" : ""}>
+                      <strong>{label(item.new_status)}</strong>
+                      <time dateTime={item.timestamp}>{formatDate(item.timestamp)}</time>
+                      {item.reason && <p>{item.reason}</p>}
+                    </li>
+                  ))}
+                </ol>
+              ) : <p>No status changes yet.</p>}
+            </section>
+            <section className="candidate-card">
+              <h2>Interview details</h2>
+              {state.data.interviews.length ? (
+                <ol className="candidate-timeline candidate-interview-timeline">
+                  {state.data.interviews.map((interview) => {
+                    const { configuration, scheduled_at, status, interview_type } = interview;
+                    const faceToFace = configuration?.interview_format === "FACE_TO_FACE";
+                    const meetingLink = typeof configuration?.meeting_link === "string" ? configuration.meeting_link : "";
+                    const calendarUrl = interview_type !== "AI_SCREENING" && scheduled_at ? candidateCalendarUrl(interview) : "";
+                    const title = interview_type === "AI_SCREENING" ? "AI pre-screen" :
+                      interview_type === "HR" ? "HR interview" : `${label(interview_type.toLowerCase())} interview`;
+                    const marker = status === "COMPLETED" ? "complete" : status === "SCHEDULED" ? "current" : "";
+                    return (
+                      <li key={interview.id} className={marker}>
+                        <div className="candidate-interview-heading">
+                          <h3>{configuration?.round ? `Round ${String(configuration.round)} · ` : ""}{title}</h3>
+                          <CandidateStatus value={status} />
+                        </div>
+                        {scheduled_at ? <time dateTime={scheduled_at}>{formatDate(scheduled_at)}</time> :
+                          status === "SCHEDULED" && <p>Date and time to be confirmed</p>}
+                        {typeof configuration?.interview_format === "string" && (
+                          <p>{faceToFace ? `Face to face${configuration.location_address ? ` · ${String(configuration.location_address)}` : ""}` : "Online interview"}</p>
+                        )}
+                        {typeof configuration?.contact_person === "string" && <p>Contact {configuration.contact_person}{configuration.contact_phone ? ` · ${String(configuration.contact_phone)}` : ""}</p>}
+                        {interview.instructions && <p className="candidate-interview-instructions">{interview.instructions}</p>}
+                        {(meetingLink || calendarUrl) && (
+                          <div className="candidate-interview-actions">
+                            {meetingLink && <a className="candidate-btn primary" href={meetingLink} target="_blank" rel="noreferrer">{faceToFace ? "Open location" : "Open meeting"}</a>}
+                            {calendarUrl && <a className="candidate-btn secondary" href={calendarUrl} target="_blank" rel="noreferrer">Add to Google Calendar</a>}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : <p>Interview details will appear here when scheduled.</p>}
             </section>
           </>
         )}
@@ -1396,11 +1497,22 @@ export function CandidateInterviewsPage() {
   return <CandidateEventsPage />;
 }
 export function CandidateDocumentsPage() {
-  const navigate = useNavigate();
-  useEffect(() => {
-    void navigate("/candidate/profile", { replace: true });
-  }, [navigate]);
-  return null;
+  const dashboard = useLoad(getCandidateDashboard);
+  return (
+    <section>
+      {heading("Candidate documents", "Documents", "Upload requested documents securely and track their review status.")}
+      <CandidateState {...dashboard} empty={!dashboard.data} onRetry={dashboard.load}>
+        {dashboard.data && (dashboard.data.documents_enabled ? <BgvPanel dashboard={dashboard.data} /> : (
+          <section className="candidate-card candidate-documents-locked">
+            <FileText />
+            <h2>Document upload is locked</h2>
+            <p>The recruitment team unlocks uploads when your application is selected. You can then submit your Aadhaar card, PAN card, 12th marksheet or certificate, and degree certificate.</p>
+            <p>When documents are requested, you can upload and track them here. We’ll also notify you by email.</p>
+          </section>
+        ))}
+      </CandidateState>
+    </section>
+  );
 }
 export function CandidateBgvPage() {
   const navigate = useNavigate();
@@ -1415,6 +1527,15 @@ export function CandidateOffersPage() {
 export function CandidateOfferDetailPage() {
   const { id = "" } = useParams();
   const state = useLoad(() => getOffer(id));
+  const [signedName, setSignedName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const decide = async (decision: "accept" | "decline") => {
+    setBusy(true); setMessage("");
+    try { await decideOffer(id, decision, signedName); await state.load(); setMessage(decision === "accept" ? "Offer accepted and signed." : "Offer declined."); }
+    catch (reason) { setMessage(reason instanceof Error ? reason.message : "Unable to update the offer."); }
+    finally { setBusy(false); }
+  };
   return (
     <section>
       {heading(
@@ -1427,10 +1548,15 @@ export function CandidateOfferDetailPage() {
           <article className="candidate-card">
             <h2>{state.data.job_title}</h2>
             <CandidateStatus value={state.data.status} />
-            <p>
-              Please check your registered email for the offer letter and
-              response instructions.
-            </p>
+            <p>{state.data.offer_details}</p>
+            <p>Accept by {state.data.expires_at ? formatDate(state.data.expires_at) : "the expiry date"}.</p>
+            {state.data.signed_name && <p>Signed by {state.data.signed_name}{state.data.accepted_at ? ` on ${formatDate(state.data.accepted_at)}` : ""}</p>}
+            {message && <p role="status">{message}</p>}
+            {["ISSUED", "VIEWED"].includes(state.data.status) && <>
+              <label>Type your full legal name to sign<input value={signedName} maxLength={160} onChange={(event) => setSignedName(event.target.value)} /></label>
+              <button className="candidate-btn primary" disabled={busy || !signedName.trim()} onClick={() => void decide("accept")}>{busy ? "Submitting…" : "Sign and accept offer"}</button>
+              <button className="candidate-btn secondary" disabled={busy} onClick={() => void decide("decline")}>Decline offer</button>
+            </>}
           </article>
         )}
       </CandidateState>
@@ -1441,44 +1567,72 @@ export function CandidateJoiningPage() {
   return <CandidateEventsPage />;
 }
 export function CandidateNotificationsPage() {
-  const state = useLoad(listNotifications);
-  const mark = async (item: CandidateNotification) => {
-    if (!item.is_read) {
-      await markNotificationRead(item.id);
-      await state.load();
+  const state = useLoad(() => listNotifications());
+  const [page, setPage] = useState(1);
+  const [pending, setPending] = useState("");
+  const [actionError, setActionError] = useState("");
+
+  async function changePage(next: number) {
+    setPending("page");
+    setActionError("");
+    try {
+      state.setData(await listNotifications(next));
+      setPage(next);
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : "Unable to load updates.");
+    } finally {
+      setPending("");
     }
-  };
+  }
+
+  async function mark(item: CandidateNotification) {
+    setPending(item.id);
+    setActionError("");
+    try {
+      const updated = await markNotificationRead(item.id);
+      state.setData((current) => current && {
+        ...current,
+        results: current.results.map((entry) => entry.id === updated.id ? updated : entry),
+      });
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : "Unable to mark this update as read.");
+    } finally {
+      setPending("");
+    }
+  }
+
   return (
     <section>
-      {heading(
-        "Updates",
-        "Notifications",
-        "Recruitment and interview updates sent to your account.",
-      )}
-      <CandidateState
-        {...state}
-        empty={!state.data?.results.length}
-        emptyAction={<p>No notifications yet.</p>}
-        onRetry={state.load}
-      >
+      {heading("Candidate portal", "Updates", "See messages from the recruitment team and open the related application.")}
+      {actionError && <p className="candidate-card" role="alert">{actionError}</p>}
+      <CandidateState {...state} empty={!state.data?.results.length} emptyAction={<p>No updates yet.</p>} onRetry={state.load}>
         {state.data && (
-          <div className="candidate-list">
-            {state.data.results.map((item) => (
-              <button
-                className={`candidate-card notification ${item.is_read ? "read" : "unread"}`}
-                key={item.id}
-                onClick={() => void mark(item)}
-              >
-                <Bell />
-                <div>
-                  <span>{item.is_read ? "Read" : "Unread"}</span>
-                  <h2>{item.title}</h2>
-                  <p>{item.message || label(item.notification_type)}</p>
-                  <small>{formatDate(item.created_at)}</small>
-                </div>
-              </button>
-            ))}
-          </div>
+          <>
+            <div className="candidate-list">
+              {state.data.results.map((item) => (
+                <article className={`candidate-card notification ${item.is_read ? "read" : "unread"}`} key={item.id}>
+                  <Bell aria-hidden="true" />
+                  <div>
+                    <div className="candidate-update-meta">
+                      {!item.is_read && <strong>Unread</strong>}
+                      <time dateTime={item.created_at}>{formatDate(item.created_at)}</time>
+                    </div>
+                    <h2>{item.title}</h2>
+                    <p>{item.message || label(item.notification_type)}</p>
+                    {(item.application_id || !item.is_read) && <div className="candidate-update-actions">
+                      {item.application_id && <Link className="candidate-btn secondary" to={`/candidate/applications/${item.application_id}`}>View application</Link>}
+                      {!item.is_read && <button type="button" className="candidate-btn secondary" disabled={Boolean(pending)} onClick={() => void mark(item)}>{pending === item.id ? "Saving?" : "Mark as read"}</button>}
+                    </div>}
+                  </div>
+                </article>
+              ))}
+            </div>
+            {(state.data.previous || state.data.next) && <nav className="candidate-update-actions candidate-update-pagination" aria-label="Update pages">
+              <button className="candidate-btn secondary" disabled={!state.data.previous || Boolean(pending)} onClick={() => void changePage(page - 1)}>Previous</button>
+              <span aria-live="polite">Page {page}</span>
+              <button className="candidate-btn secondary" disabled={!state.data.next || Boolean(pending)} onClick={() => void changePage(page + 1)}>Next</button>
+            </nav>}
+          </>
         )}
       </CandidateState>
     </section>

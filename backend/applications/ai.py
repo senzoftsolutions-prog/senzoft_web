@@ -44,13 +44,31 @@ class NativeInterviewProvider(AIInterviewProvider):
     def generate_questions(self, *, job: dict, candidate: dict, configuration: dict) -> list[dict]:
         maximum = min(int(configuration.get("maximum_questions", 5)), 10)
         skills = job.get("required_skills") or candidate.get("skills") or ["your core skills"]
-        templates = [
-            ("EXPERIENCE", f"Tell us about experience most relevant to the {job.get('title', 'role')} position."),
-            ("TECHNICAL", f"Describe a challenging problem you solved using {skills[0]}."),
-            ("PROJECT", "Walk through a project where your decisions materially affected the outcome."),
-            ("BEHAVIORAL", "Describe a time you received difficult feedback and how you responded."),
-            ("TECHNICAL", f"How would you approach a production issue involving {skills[-1]}?"),
-        ]
+        path = str(configuration.get("screening_path", "ROLE_EXPERIENCED"))
+        if path == "FRESHER":
+            templates = [
+                ("EXPERIENCE", f"What have you learned about {job.get('title', 'this role')} through your studies, training, or personal learning?"),
+                ("PROJECT", f"Describe a college, training, or personal project where you used {skills[0]} and explain your contribution."),
+                ("TECHNICAL", f"How would you use {skills[-1]} to approach a simple task related to this role?"),
+                ("BEHAVIORAL", "Tell us about a challenge while learning something new and how you worked through it."),
+                ("BEHAVIORAL", "How do you organize your work when you have a new task and need to learn as you go?"),
+            ]
+        elif path == "OTHER_FIELD":
+            templates = [
+                ("EXPERIENCE", "Describe a responsibility from your previous field that could transfer to this role."),
+                ("EXPERIENCE", f"What interests you about moving into the {job.get('title', 'applied role')} role?"),
+                ("PROJECT", f"Give an example of how you learned a new skill such as {skills[0]} to complete a task."),
+                ("BEHAVIORAL", "How would you approach an unfamiliar task while changing career fields?"),
+                ("TECHNICAL", f"What is your current understanding of {skills[-1]}, and how would you continue developing it?"),
+            ]
+        else:
+            templates = [
+                ("EXPERIENCE", f"Describe work you have done that is directly relevant to the {job.get('title', 'role')} position."),
+                ("TECHNICAL", f"Describe a challenging problem you solved using {skills[0]} and the result."),
+                ("PROJECT", "Walk through a project where your decisions materially affected the outcome."),
+                ("BEHAVIORAL", "Describe a time you received difficult feedback and how you responded."),
+                ("TECHNICAL", f"How would you approach a production issue involving {skills[-1]}?"),
+            ]
         return [{"question": text, "category": category, "difficulty": configuration.get("difficulty", "MEDIUM"), "metadata": {"provider": "native", "agent": "question_planner"}} for category, text in templates[:maximum]]
 
     def evaluate_answer(self, *, question: str, transcript: str, context: dict) -> EvaluationResult:
@@ -197,10 +215,16 @@ class OpenAICompatibleInterviewProvider(AIInterviewProvider):
 
     def generate_questions(self, *, job: dict, candidate: dict, configuration: dict) -> list[dict]:
         maximum = max(1, min(int(configuration.get("maximum_questions", 5)), 10))
+        path = str(configuration.get("screening_path", "ROLE_EXPERIENCED"))
+        path_instructions = {
+            "FRESHER": "The candidate selected that they are a fresher. Ask accessible entry-level questions about learning, coursework, personal or academic projects, foundational role skills, and problem solving. Do not assume paid work experience.",
+            "OTHER_FIELD": "The candidate has work experience in a different field and is considering a career change. Focus on transferable skills, relevant examples, motivation for the move, and learning the role skills.",
+            "ROLE_EXPERIENCED": "The candidate selected that they have experience in this role. Focus on their role-specific work, technical skills, projects, and outcomes.",
+        }.get(path, "Ask concise questions suitable for the candidate's experience path.")
         result = self._json(
             instruction=(
                 f"Create exactly {maximum} concise pre-screening questions tailored to this role and candidate. "
-                "Cover relevant experience, technical skills, project judgment, and one behavioral scenario. "
+                f"{path_instructions} Cover relevant evidence for the selected path. "
                 "Do not ask about age, family, health, religion, caste, ethnicity, gender, disability, or other protected data. "
                 "Return {\"questions\":[{\"question\":str,\"category\":one of TECHNICAL|EXPERIENCE|PROJECT|BEHAVIORAL,"
                 "\"difficulty\":one of EASY|MEDIUM|HARD}]}"

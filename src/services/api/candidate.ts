@@ -13,6 +13,19 @@ export type CandidateProfile = {
   state: string;
   postal_code: string;
   country: string;
+  permanent_address_line1: string;
+  permanent_address_line2: string;
+  permanent_city: string;
+  permanent_state: string;
+  permanent_postal_code: string;
+  permanent_country: string;
+  experience_type: "FRESHER" | "EXPERIENCED" | "";
+  relevant_years_experience: number | null;
+  relevant_experience_summary: string;
+  aadhaar_number: string;
+  pan_number: string;
+  passport_available: boolean;
+  passport_number: string;
   current_role: string;
   years_of_experience: number | null;
   professional_summary: string;
@@ -48,6 +61,7 @@ export type CandidateApplication = {
     timestamp: string;
   }>;
   latest_interview: InterviewSummary | null;
+  interviews: CandidateInterview[];
   updated_at: string;
 };
 export type CandidateDashboard = {
@@ -84,7 +98,10 @@ export type CandidateInterview = {
   interview_type: string;
   status: string;
   scheduled_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
   instructions: string;
+  configuration?: Record<string, unknown>;
 };
 export type InterviewQuestion = {
   id: string;
@@ -93,6 +110,7 @@ export type InterviewQuestion = {
   category: string;
   difficulty: string;
   answered: boolean;
+  metadata: Record<string, unknown>;
 };
 export type InterviewSession = CandidateInterview & {
   expires_at: string | null;
@@ -143,6 +161,8 @@ export type CandidateOffer = {
   accepted_at: string | null;
   declined_at: string | null;
   joining_date: string | null;
+  offer_details: string;
+  signed_name: string;
 };
 export type CandidateJoining = {
   id: string;
@@ -243,15 +263,15 @@ export const listOffers = () =>
   apiRequest<Paginated<CandidateOffer>>("candidates/me/offers/");
 export const getOffer = (id: string) =>
   apiRequest<CandidateOffer>(`candidates/me/offers/${encodeURIComponent(id)}/`);
-export const decideOffer = (id: string, decision: "accept" | "decline") =>
+export const decideOffer = (id: string, decision: "accept" | "decline", signed_name = "") =>
   apiRequest<CandidateOffer>(
     `candidates/me/offers/${encodeURIComponent(id)}/${decision}/`,
-    { method: "POST", body: "{}" },
+    { method: "POST", body: JSON.stringify({ signed_name }) },
   );
 export const listJoining = () =>
   apiRequest<Paginated<CandidateJoining>>("candidates/me/joining/");
-export const listNotifications = () =>
-  apiRequest<Paginated<CandidateNotification>>("candidates/me/notifications/");
+export const listNotifications = (page = 1) =>
+  apiRequest<Paginated<CandidateNotification>>(`candidates/me/notifications/?page=${page}`);
 export const markNotificationRead = (id: string) =>
   apiRequest<CandidateNotification>(
     `candidates/me/notifications/${encodeURIComponent(id)}/read/`,
@@ -300,14 +320,23 @@ export const completeResumeUpload = (document_id: string) =>
     method: "POST",
     body: JSON.stringify({ document_id }),
   });
-export const getResumeDownload = () =>
+export const getResumeDownload = (preview = false) =>
   apiRequest<{ download_url: string; expires_in: number }>(
-    "candidates/me/resume/download/",
+    `candidates/me/resume/download/${preview ? "?preview=1" : ""}`,
   );
 export const deleteResume = () =>
   apiRequest<void>("candidates/me/resume/", { method: "DELETE" });
 export type BgvDocumentType =
-  "IDENTITY" | "EDUCATION" | "EXPERIENCE" | "ADDRESS_PROOF" | "OTHER";
+  | "PAN"
+  | "AADHAAR"
+  | "DEGREE_CERTIFICATE"
+  | "TWELFTH_CERTIFICATE"
+  | "TENTH_CERTIFICATE"
+  | "IDENTITY"
+  | "EDUCATION"
+  | "EXPERIENCE"
+  | "ADDRESS_PROOF"
+  | "OTHER";
 export const requestBgvDocumentUpload = (
   file: File,
   document_type: BgvDocumentType,
@@ -324,15 +353,27 @@ export const requestBgvDocumentUpload = (
       }),
     },
   );
-export const uploadBgvDocumentObject = uploadResumeObject;
+export const uploadBgvDocumentObject = async (request: ResumeUploadRequest, file: File) => {
+  const body = new FormData();
+  if (request.upload_mode === "api") {
+    body.append("document_id", request.document_id);
+    body.append("file", file);
+    await apiRequest<{ uploaded: boolean }>("candidates/me/bgv-documents/upload-object/", { method: "POST", body });
+    return;
+  }
+  Object.entries(request.upload_fields).forEach(([key, value]) => body.append(key, value));
+  body.append("file", file);
+  const response = await fetch(request.upload_url, { method: "POST", body });
+  if (!response.ok) throw new Error("The document upload could not be completed.");
+};
 export const completeBgvDocumentUpload = (document_id: string) =>
   apiRequest<CandidateDocument>("candidates/me/bgv-documents/complete/", {
     method: "POST",
     body: JSON.stringify({ document_id }),
   });
-export const getBgvDocumentDownload = (document_id: string) =>
+export const getBgvDocumentDownload = (document_id: string, preview = false) =>
   apiRequest<{ download_url: string; expires_in: number }>(
-    `candidates/me/bgv-documents/${encodeURIComponent(document_id)}/download/`,
+    `candidates/me/bgv-documents/${encodeURIComponent(document_id)}/download/${preview ? "?preview=1" : ""}`,
   );
 export const deleteBgvDocument = (document_id: string) =>
   apiRequest<void>(

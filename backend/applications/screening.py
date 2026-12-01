@@ -4,7 +4,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from audit.services import write_audit
-from notifications.email import send_application_update, send_interview_update
+from notifications.email import send_interview_update
 
 from .models import Application, Interview
 
@@ -53,9 +53,4 @@ def create_initial_ai_screening(*, application: Application, actor) -> Interview
 
 def notify_initial_ai_screening(interview: Interview | None) -> None:
     if interview is not None:
-        send_application_update(
-            application=interview.application,
-            status_label=interview.application.get_current_status_display(),
-            reason="Your first-round AI pre-screening is ready.",
-        )
         send_interview_update(interview=interview)

@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
@@ -13,6 +14,15 @@ from .ai import get_ai_provider, get_speech_provider
 from .models import IntegrityEvent, Interview, InterviewEvaluation, InterviewQuestion, InterviewResponse
 from .serializers import IntegrityEventCreateSerializer, IntegrityEventSerializer, InterviewQuestionSerializer, InterviewResponseSubmitSerializer, InterviewSessionSerializer
 from notifications.email import send_application_update, send_interview_update
+
+
+AI_SCREENING_DURATION = timedelta(minutes=10)
+
+
+def screening_time_expired(interview, now=None):
+    if interview.interview_type != Interview.Type.AI_SCREENING or not interview.started_at:
+        return False
+    return interview.started_at + AI_SCREENING_DURATION <= (now or timezone.now())
 
 
 def candidate_interviews(user):
@@ -31,9 +41,10 @@ def finalize_interview(interview, actor):
     """Build the recruiter-facing result. AI output remains advisory and requires human review."""
     responses = list(interview.responses.all())
     events = list(interview.integrity_events.values("event_type", "severity", "occurred_at"))
-    response_data = [{"score": item.score, "evaluation": item.evaluation} for item in responses]
+    scored_responses = [item for item in responses if not item.evaluation.get("screening_gate")]
+    response_data = [{"question": item.question, "answer": item.transcript, "score": item.score, "evaluation": item.evaluation} for item in scored_responses]
     summary = get_ai_provider().summarize_interview(responses=response_data, integrity_events=events)
-    avg = lambda key: round(sum(float(item.evaluation.get(key, 0)) for item in responses) / len(responses), 2)
+    avg = lambda key: round(sum(float(item.evaluation.get(key, 0)) for item in scored_responses) / len(scored_responses), 2) if scored_responses else 0
     InterviewEvaluation.objects.update_or_create(
         interview=interview,
         defaults={
@@ -80,7 +91,11 @@ class CandidateInterviewStartView(APIView):
                     interview.status = Interview.Status.EXPIRED
                     interview.save(update_fields=("status", "updated_at"))
                 return Response({"detail": "This interview has expired."}, status=status.HTTP_410_GONE)
-            if interview.scheduled_at and interview.scheduled_at > timezone.now():
+            if (
+                interview.interview_type != Interview.Type.AI_SCREENING
+                and interview.scheduled_at
+                and interview.scheduled_at > timezone.now()
+            ):
                 return Response(
                     {"detail": f"This interview is scheduled for {interview.scheduled_at.isoformat()}."},
                     status=status.HTTP_409_CONFLICT,
@@ -93,10 +108,23 @@ class CandidateInterviewStartView(APIView):
                 if request.data.get("consent") is not True:
                     raise serializers.ValidationError({"consent": "Confirm the AI screening disclosure before starting."})
                 config = {**settings.AI_INTERVIEW_DEFAULTS, **interview.configuration}
+                if interview.interview_type == Interview.Type.AI_SCREENING:
+                    config.update({"duration_minutes": 10, "camera_required": True})
                 if not interview.questions.exists():
-                    context = interview_context(interview)
-                    questions = get_ai_provider().generate_questions(job=context["job"], candidate=context["candidate"], configuration=config)
-                    InterviewQuestion.objects.bulk_create([InterviewQuestion(interview=interview, sequence=index + 1, **question) for index, question in enumerate(questions[:config["maximum_questions"]])])
+                    if interview.interview_type == Interview.Type.AI_SCREENING:
+                        config["branching_pre_screen"] = True
+                        InterviewQuestion.objects.create(
+                            interview=interview,
+                            sequence=1,
+                            question=f"Do you have previous work experience in the {interview.application.job.title} role you applied for?",
+                            category=InterviewQuestion.Category.EXPERIENCE,
+                            difficulty="EASY",
+                            metadata={"answer_type": "choice", "screening_gate": "role_experience", "options": [{"value": "YES", "label": "Yes"}, {"value": "NO", "label": "No"}]},
+                        )
+                    else:
+                        context = interview_context(interview)
+                        questions = get_ai_provider().generate_questions(job=context["job"], candidate=context["candidate"], configuration=config)
+                        InterviewQuestion.objects.bulk_create([InterviewQuestion(interview=interview, sequence=index + 1, **question) for index, question in enumerate(questions[:config["maximum_questions"]])])
                     interview._prefetched_objects_cache = {}
                 interview.configuration = config
                 interview.transition_to(Interview.Status.IN_PROGRESS)
@@ -126,6 +154,8 @@ class CandidateInterviewResponseView(APIView):
             interview = generics.get_object_or_404(candidate_interviews(request.user).select_for_update(), public_id=interview_id)
             if interview.status != Interview.Status.IN_PROGRESS:
                 return Response({"detail": "Interview is not in progress."}, status=status.HTTP_409_CONFLICT)
+            if screening_time_expired(interview):
+                return Response({"detail": "The 10-minute pre-screen time limit has ended."}, status=status.HTTP_410_GONE)
             question = generics.get_object_or_404(InterviewQuestion.objects.filter(interview=interview), id=submitted.validated_data["question_id"])
             if InterviewResponse.objects.filter(question_record=question).exists():
                 return Response({"detail": "This question was already answered."}, status=status.HTTP_409_CONFLICT)
@@ -133,12 +163,52 @@ class CandidateInterviewResponseView(APIView):
             if not transcript:
                 raise serializers.ValidationError({"transcript": "A transcript is required."})
             context = interview_context(interview)
-            result = get_ai_provider().evaluate_answer(question=question.question, transcript=transcript, context=context)
-            score = Decimal(str(result.evaluation.get("answer_quality_score", 0)))
-            response = InterviewResponse.objects.create(interview=interview, question_record=question, question=question.question, transcript=transcript, evaluation=result.evaluation, competency_signals=result.competency_signals, score=score)
+            gate = question.metadata.get("screening_gate") if interview.configuration.get("branching_pre_screen") else None
+            if gate:
+                choices = {str(item["value"]): str(item["label"]) for item in question.metadata.get("options", []) if isinstance(item, dict) and item.get("value") and item.get("label")}
+                selection = transcript.strip().upper().replace(" ", "_")
+                if selection not in choices:
+                    raise serializers.ValidationError({"transcript": "Select one of the interview options."})
+                transcript = choices[selection]
+                result = None
+                evaluation = {"screening_gate": True, "branch": gate, "selection": selection, "requires_human_review": True}
+                competency_signals = {"screening_branch": selection}
+                score = None
+            else:
+                result = get_ai_provider().evaluate_answer(question=question.question, transcript=transcript, context=context)
+                evaluation = result.evaluation
+                competency_signals = result.competency_signals
+                score = Decimal(str(result.evaluation.get("answer_quality_score", 0)))
+            response = InterviewResponse.objects.create(interview=interview, question_record=question, question=question.question, transcript=transcript, evaluation=evaluation, competency_signals=competency_signals, score=score)
             config = interview.configuration
             question_count = interview.questions.count()
-            if question_count < config.get("maximum_questions", 5):
+            substantive_question_count = sum(
+                1 for item in interview.questions.all()
+                if not item.metadata.get("screening_gate")
+            )
+            if gate == "role_experience":
+                if evaluation["selection"] == "NO":
+                    InterviewQuestion.objects.create(
+                        interview=interview,
+                        sequence=question_count + 1,
+                        question="Which best describes your background?",
+                        category=InterviewQuestion.Category.EXPERIENCE,
+                        difficulty="EASY",
+                        metadata={"answer_type": "choice", "screening_gate": "experience_path", "options": [{"value": "FRESHER", "label": "I am a fresher"}, {"value": "OTHER_FIELD", "label": "I have experience in another field"}]},
+                    )
+                else:
+                    branch = "ROLE_EXPERIENCED"
+                    remaining = max(0, int(config.get("maximum_questions", 5)) - substantive_question_count)
+                    if remaining:
+                        questions = get_ai_provider().generate_questions(job=context["job"], candidate=context["candidate"], configuration={**config, "screening_path": branch, "maximum_questions": remaining})
+                        InterviewQuestion.objects.bulk_create([InterviewQuestion(interview=interview, sequence=question_count + index + 1, **{**question_data, "metadata": {**question_data.get("metadata", {}), "screening_path": branch}}) for index, question_data in enumerate(questions[:remaining])])
+            elif gate == "experience_path":
+                branch = evaluation["selection"]
+                remaining = max(0, int(config.get("maximum_questions", 5)) - substantive_question_count)
+                if remaining:
+                    questions = get_ai_provider().generate_questions(job=context["job"], candidate=context["candidate"], configuration={**config, "screening_path": branch, "maximum_questions": remaining})
+                    InterviewQuestion.objects.bulk_create([InterviewQuestion(interview=interview, sequence=question_count + index + 1, **{**question_data, "metadata": {**question_data.get("metadata", {}), "screening_path": branch}}) for index, question_data in enumerate(questions[:remaining])])
+            elif not gate and substantive_question_count < config.get("maximum_questions", 5):
                 follow_up = get_ai_provider().generate_follow_up(question=question.question, transcript=transcript, evaluation=result.evaluation, context=context)
                 if follow_up:
                     InterviewQuestion.objects.create(interview=interview, sequence=question_count + 1, **follow_up)
@@ -169,9 +239,11 @@ class CandidateInterviewCompleteView(APIView):
                 return Response(InterviewSessionSerializer(interview).data)
             if interview.status != Interview.Status.IN_PROGRESS:
                 return Response({"detail": "Interview is not in progress."}, status=status.HTTP_409_CONFLICT)
+            time_expired = screening_time_expired(interview)
             responses = list(interview.responses.all())
+            scored_responses = [response for response in responses if not response.evaluation.get("screening_gate")]
             minimum = interview.configuration.get("minimum_questions", 3)
-            if len(responses) < minimum:
+            if len(scored_responses) < minimum and not time_expired:
                 return Response({"detail": f"Answer at least {minimum} questions before completing."}, status=status.HTTP_409_CONFLICT)
             finalize_interview(interview, request.user)
         return Response(InterviewSessionSerializer(interview).data)

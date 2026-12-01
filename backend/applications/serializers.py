@@ -49,6 +49,7 @@ class ApplicationSerializer(serializers.ModelSerializer):
     job_department = serializers.CharField(source="job.department", read_only=True)
     attachments = serializers.SerializerMethodField()
     latest_interview = serializers.SerializerMethodField()
+    interviews = serializers.SerializerMethodField()
 
     def get_attachments(self, obj):
         visible = obj.attachments.filter(visible_to_candidate=True)
@@ -66,9 +67,12 @@ class ApplicationSerializer(serializers.ModelSerializer):
             "updated_at": interview.updated_at,
         }
 
+    def get_interviews(self, obj):
+        return InterviewSerializer(obj.interviews.order_by("scheduled_at", "created_at"), many=True, context=self.context).data
+
     class Meta:
         model = Application
-        fields = ("id", "candidate", "job", "job_id", "job_title", "job_department", "applied_at", "current_status", "source", "resume_version", "profile_snapshot", "status_history", "attachments", "latest_interview", "created_at", "updated_at")
+        fields = ("id", "candidate", "job", "job_id", "job_title", "job_department", "applied_at", "current_status", "source", "resume_version", "profile_snapshot", "status_history", "attachments", "latest_interview", "interviews", "created_at", "updated_at")
         read_only_fields = ("current_status", "applied_at", "created_at", "updated_at")
 
     def validate_job_id(self, value):
@@ -117,6 +121,10 @@ class ApplicationSerializer(serializers.ModelSerializer):
                         "city": candidate.city, "state": candidate.state,
                         "postal_code": candidate.postal_code, "country": candidate.country},
             "skills": candidate.skills,
+            "experience_type": candidate.experience_type,
+            "years_of_experience": candidate.years_of_experience,
+            "relevant_years_experience": candidate.relevant_years_experience,
+            "relevant_experience_summary": candidate.relevant_experience_summary,
             "experience": candidate.experience, "education": candidate.education,
         }
         with transaction.atomic():
@@ -136,6 +144,13 @@ class ApplicationAdminSerializer(serializers.ModelSerializer):
     hiring_manager_name = serializers.CharField(source="hiring_manager.get_full_name", read_only=True, allow_null=True)
     status_history = StatusHistorySerializer(many=True, read_only=True)
     attachments = ApplicationAttachmentSerializer(many=True, read_only=True)
+    profile_snapshot = serializers.SerializerMethodField()
+
+    def get_profile_snapshot(self, obj):
+        snapshot = dict(obj.profile_snapshot or {})
+        snapshot["aadhaar_number"] = obj.candidate.aadhaar_number
+        snapshot["pan_number"] = obj.candidate.pan_number
+        return snapshot
 
     class Meta:
         model = Application
@@ -149,8 +164,14 @@ class TransitionSerializer(serializers.Serializer):
 
 
 class InterviewScheduleSerializer(serializers.Serializer):
-    interview_type = serializers.ChoiceField(choices=(Interview.Type.AI_SCREENING, Interview.Type.TECHNICAL))
+    interview_type = serializers.ChoiceField(choices=Interview.Type.choices)
     scheduled_at = serializers.DateTimeField()
+    duration_minutes = serializers.IntegerField(required=False, default=60, min_value=15, max_value=240)
+    interview_format = serializers.ChoiceField(choices=("ONLINE", "FACE_TO_FACE"), required=False, default="ONLINE")
+    meeting_link = serializers.URLField(required=False, allow_blank=True, max_length=1000)
+    location_address = serializers.CharField(required=False, allow_blank=True, max_length=500)
+    contact_person = serializers.CharField(required=False, allow_blank=True, max_length=160)
+    contact_phone = serializers.CharField(required=False, allow_blank=True, max_length=40)
     expires_at = serializers.DateTimeField(required=False, allow_null=True)
     notes = serializers.CharField(required=False, allow_blank=True, max_length=4000)
 
@@ -159,6 +180,8 @@ class InterviewScheduleSerializer(serializers.Serializer):
             raise serializers.ValidationError({"scheduled_at": "Choose a future interview time."})
         if attrs.get("expires_at") and attrs["expires_at"] <= attrs["scheduled_at"]:
             raise serializers.ValidationError({"expires_at": "The expiry must be after the scheduled time."})
+        if attrs.get("interview_format") == "FACE_TO_FACE" and not attrs.get("location_address"):
+            raise serializers.ValidationError({"location_address": "Add the face-to-face interview address."})
         return attrs
 
 
@@ -312,6 +335,13 @@ class OfferSerializer(serializers.ModelSerializer):
     application_id = serializers.CharField(source="application.public_id", read_only=True)
     job_id = serializers.CharField(source="application.job.public_id", read_only=True)
     job_title = serializers.CharField(source="application.job.title", read_only=True)
+    status = serializers.SerializerMethodField()
+
+    def get_status(self, obj):
+        if obj.status in (Offer.Status.ISSUED, Offer.Status.VIEWED) and obj.expires_at and obj.expires_at <= timezone.now():
+            return Offer.Status.EXPIRED
+        return obj.status
+
     class Meta:
         model = Offer
         exclude = ("candidate", "created_by", "updated_by")

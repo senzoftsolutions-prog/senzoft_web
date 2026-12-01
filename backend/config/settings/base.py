@@ -141,6 +141,8 @@ DEFAULT_FROM_EMAIL = os.getenv(
 )
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "15"))
+ZEPTOMAIL_API_URL = os.getenv("ZEPTOMAIL_API_URL", "https://cpaas.zoho.in/v1.1/email")
+ZEPTOMAIL_API_KEY = os.getenv("ZEPTOMAIL_API_KEY", "")
 EMAIL_LOGO_URL = os.getenv(
     "EMAIL_LOGO_URL",
     "https://www.senzoft.com/media/senzoftweblogo-transparent.png",
@@ -157,11 +159,11 @@ AI_SERVICE_TOKEN = os.getenv("AI_SERVICE_TOKEN", os.getenv("NEON_AI_GATEWAY_TOKE
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
 AUTO_CREATE_AI_SCREENING = os.getenv("AUTO_CREATE_AI_SCREENING", "false").lower() == "true"
-AI_INTERVIEW_EXPIRY_DAYS = int(os.getenv("AI_INTERVIEW_EXPIRY_DAYS", "7"))
+AI_INTERVIEW_EXPIRY_DAYS = int(os.getenv("AI_INTERVIEW_EXPIRY_DAYS", "2"))
 AI_INTERVIEW_DEFAULTS = {
     "minimum_questions": 3,
     "maximum_questions": 5,
-    "duration_minutes": 30,
+    "duration_minutes": 10,
     "technical_questions": 2,
     "experience_questions": 1,
     "project_questions": 1,

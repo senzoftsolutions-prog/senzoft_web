@@ -32,4 +32,4 @@ export function ConfirmDialog({ open, title, description, confirmLabel, destruct
 }
 
 export const formatDate = (value?: string | null) => value ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value)) : "—";
-export const label = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase());
+export const label = (value: string) => value === "TALENT_REVIEW" ? "Profile under review" : value.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase());

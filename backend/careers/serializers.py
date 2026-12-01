@@ -1,4 +1,5 @@
 from rest_framework import serializers
+import re
 from .models import CandidateProfile, Job
 
 
@@ -38,6 +39,36 @@ class CandidateProfileSerializer(serializers.ModelSerializer):
                 cleaned.append(item[:80])
         return cleaned[:50]
 
+    def validate_aadhaar_number(self, value):
+        cleaned = re.sub(r"\s+", "", str(value))
+        if cleaned and not re.fullmatch(r"\d{12}", cleaned):
+            raise serializers.ValidationError("Enter a 12-digit Aadhaar number.")
+        return cleaned
+
+    def validate_pan_number(self, value):
+        cleaned = re.sub(r"\s+", "", str(value)).upper()
+        if cleaned and not re.fullmatch(r"[A-Z]{5}[0-9]{4}[A-Z]", cleaned):
+            raise serializers.ValidationError("Enter a valid 10-character PAN number.")
+        return cleaned
+
+    def validate(self, attrs):
+        available = attrs.get("passport_available", getattr(self.instance, "passport_available", False))
+        if not available:
+            attrs["passport_number"] = ""
+        elif "passport_number" in attrs:
+            attrs["passport_number"] = str(attrs["passport_number"]).strip().upper()
+        experience_type = attrs.get("experience_type", getattr(self.instance, "experience_type", ""))
+        if experience_type == "FRESHER":
+            attrs["years_of_experience"] = None
+            attrs["relevant_years_experience"] = None
+            attrs["relevant_experience_summary"] = ""
+        elif experience_type == "EXPERIENCED":
+            years = attrs.get("years_of_experience", getattr(self.instance, "years_of_experience", None))
+            relevant = attrs.get("relevant_years_experience", getattr(self.instance, "relevant_years_experience", None))
+            if years is not None and relevant is not None and relevant > years:
+                raise serializers.ValidationError({"relevant_years_experience": "Relevant experience cannot exceed total experience."})
+        return attrs
+
     def _validate_history(self, value, required, label):
         if not isinstance(value, list):
             raise serializers.ValidationError(f"{label} must be a list.")
@@ -67,7 +98,10 @@ class CandidateAdminSerializer(CandidateProfileSerializer):
         exclude = None
         fields = (
             "id", "name", "email", "phone", "location", "address_line1", "address_line2",
-            "city", "state", "postal_code", "country", "professional_summary",
+            "city", "state", "postal_code", "country", "permanent_address_line1", "permanent_address_line2",
+            "permanent_city", "permanent_state", "permanent_postal_code", "permanent_country",
+            "experience_type", "years_of_experience", "relevant_years_experience", "relevant_experience_summary",
+            "aadhaar_number", "pan_number", "passport_available", "passport_number", "professional_summary",
             "skills", "experience", "education", "certifications", "resume_metadata",
             "linkedin_url", "portfolio_url", "applications_count", "latest_application_at",
             "latest_status", "created_at", "updated_at",

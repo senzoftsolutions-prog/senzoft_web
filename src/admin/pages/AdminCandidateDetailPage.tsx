@@ -4,9 +4,13 @@ import { Link, useParams } from "react-router-dom";
 import {
   getAdminRecord,
   getAdminResource,
+  getAdminAction,
   type AdminApplication,
   type AdminCandidate,
+  type AdminDocument,
 } from "../../services/api/admin";
+import { runAdminAction } from "../../services/api/admin";
+import { PrivateFileActions } from "../../components/ui/PrivateFileActions";
 import { AdminState, formatDate, label, StatusBadge } from "../AdminUI";
 
 const displayValue = (value: unknown): string => {
@@ -66,21 +70,25 @@ export default function AdminCandidateDetailPage() {
   const { id = "" } = useParams();
   const [candidate, setCandidate] = useState<AdminCandidate | null>(null);
   const [applications, setApplications] = useState<AdminApplication[]>([]);
+  const [documents, setDocuments] = useState<AdminDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [downloadingResume, setDownloadingResume] = useState(false);
   async function load() {
     setLoading(true);
     setError("");
     try {
-      const [profile, related] = await Promise.all([
+      const [profile, related, uploadedDocuments] = await Promise.all([
         getAdminRecord<AdminCandidate>("candidates", id),
         getAdminResource<AdminApplication>("applications", {
           candidate__public_id: id,
           ordering: "-applied_at",
         }),
+        getAdminResource<AdminDocument>("documents", { candidate__public_id: id, ordering: "-created_at" }),
       ]);
       setCandidate(profile);
       setApplications(related.results);
+      setDocuments(uploadedDocuments.results);
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : "Unable to load candidate.",
@@ -92,6 +100,14 @@ export default function AdminCandidateDetailPage() {
   useEffect(() => {
     void load();
   }, [id]);
+  const reviewDocument = async (documentId: string, decision: "REVIEWED" | "REJECTED") => {
+    try {
+      await runAdminAction("documents", documentId, "review", { decision });
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to review this document.");
+    }
+  };
   return (
     <div className="admin-page">
       <header className="admin-page-header">
@@ -130,7 +146,16 @@ export default function AdminCandidateDetailPage() {
                   <dd>{candidate.location || "—"}</dd>
                 </div>
                 <div>
-                  <dt>Postal address</dt>
+                  <dt>Experience level</dt>
+                  <dd>{candidate.experience_type === "FRESHER" ? "Fresher" : candidate.experience_type === "EXPERIENCED" ? "Experienced" : "Not provided"}</dd>
+                </div>
+                {candidate.experience_type === "EXPERIENCED" && <>
+                  <div><dt>Total experience</dt><dd>{candidate.years_of_experience ?? 0} years</dd></div>
+                  <div><dt>Relevant experience</dt><dd>{candidate.relevant_years_experience ?? 0} years</dd></div>
+                  <div><dt>Relevant work summary</dt><dd>{candidate.relevant_experience_summary || "Not provided"}</dd></div>
+                </>}
+                <div>
+                  <dt>Current address</dt>
                   <dd>
                     {[
                       candidate.address_line1,
@@ -145,12 +170,35 @@ export default function AdminCandidateDetailPage() {
                   </dd>
                 </div>
                 <div>
+                  <dt>Permanent address (Aadhaar)</dt>
+                  <dd>{[candidate.permanent_address_line1, candidate.permanent_address_line2, candidate.permanent_city, candidate.permanent_state, candidate.permanent_postal_code, candidate.permanent_country].filter(Boolean).join(", ") || "—"}</dd>
+                </div>
+                <div>
+                  <dt>Aadhaar number</dt>
+                  <dd>{candidate.aadhaar_number || "—"}</dd>
+                </div>
+                <div>
+                  <dt>PAN number</dt>
+                  <dd>{candidate.pan_number || "—"}</dd>
+                </div>
+                <div>
+                  <dt>Passport</dt>
+                  <dd>{candidate.passport_available ? candidate.passport_number || "Available; number not provided" : "Not available"}</dd>
+                </div>
+                <div>
                   <dt>Created</dt>
                   <dd>{formatDate(candidate.created_at)}</dd>
                 </div>
               </dl>
               <h3 className="admin-subheading">Professional summary</h3>
               <p>{candidate.professional_summary || "No data available"}</p>
+              <div className="admin-profile-resume">
+                <h3 className="admin-subheading">Résumé</h3>
+                {Object.keys(candidate.resume_metadata || {}).length ? <>
+                  <p>{String(candidate.resume_metadata.file_name || "R?sum? on file")}</p>
+                  <PrivateFileActions load={(preview) => getAdminAction<{ download_url: string }>("candidates", id, "resume-download", preview)} buttonClass="admin-btn admin-btn-secondary" mimeType={String(candidate.resume_metadata.mime_type ?? "")} />
+                </> : <p className="admin-empty-inline">No r?sum? uploaded to this candidate profile.</p>}
+              </div>
               <h3 className="admin-subheading">Skills</h3>
               <div className="admin-tags">
                 {candidate.skills.length ? (
@@ -169,6 +217,19 @@ export default function AdminCandidateDetailPage() {
               <ProfileEntries title="Experience" entries={candidate.experience} />
               <ProfileEntries title="Education" entries={candidate.education} />
               <ProfileEntries title="Certifications" entries={candidate.certifications} />
+            </section>
+            <section className="admin-card admin-card-full">
+              <div className="admin-card-header">
+                <h2>Candidate documents</h2>
+                <span>{documents.length} files</span>
+              </div>
+              {documents.length ? <div className="admin-list">{documents.map((document) => <div className="admin-candidate-document" key={document.id}>
+                <div><strong>{label(document.document_type)} · {document.file_name}</strong><span>{label(document.upload_status)}{document.uploaded_at ? ` · ${formatDate(document.uploaded_at)}` : ""}</span></div>
+                <div className="admin-row-actions">
+                  {document.upload_status !== "PENDING" && <PrivateFileActions load={(preview) => getAdminAction<{ download_url: string }>("documents", document.id, "download", preview)} buttonClass="admin-btn admin-btn-secondary" mimeType={document.mime_type} />}
+                  {document.upload_status === "UPLOADED" && <><button onClick={() => void reviewDocument(document.id, "REVIEWED")}>Approve</button><button className="danger" onClick={() => void reviewDocument(document.id, "REJECTED")}>Reject</button></>}
+                </div>
+              </div>)}</div> : <p className="admin-empty-inline">No candidate documents have been uploaded yet.</p>}
             </section>
             <section className="admin-card admin-card-full">
               <div className="admin-card-header">

@@ -1,4 +1,9 @@
+import json
 from html import escape
+from email.utils import parseaddr
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
@@ -7,6 +12,51 @@ from django.utils import timezone
 
 COMPANY_NAME = "Senzoft Software Solutions"
 SUPPORT_EMAIL = "careers@senzoft.com"
+
+
+def _candidate_url(path):
+    return f"{settings.FRONTEND_URL.rstrip('/')}/candidate/{path}"
+
+
+def _email_datetime(value):
+    local = timezone.localtime(value, timezone.get_default_timezone())
+    return f"{local:%d %b %Y at %I:%M %p %Z} (UTC{local:%z})"
+
+
+def _send_with_zeptomail_api(email: EmailMultiAlternatives) -> int:
+    api_key = getattr(settings, "ZEPTOMAIL_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("ZeptoMail API delivery is not configured.")
+
+    authorization = api_key if api_key.lower().startswith("zoho-enczapikey ") else f"Zoho-enczapikey {api_key}"
+    from_name, from_address = parseaddr(email.from_email or settings.DEFAULT_FROM_EMAIL)
+    recipient_name, recipient_address = parseaddr(email.to[0])
+    html_body = next((content for content, mimetype in email.alternatives if mimetype == "text/html"), "")
+    payload = {
+        "from": {"address": from_address, "name": from_name or COMPANY_NAME},
+        "to": [{"email_address": {"address": recipient_address, "name": recipient_name}}],
+        "subject": email.subject,
+        "textbody": email.body,
+        "htmlbody": html_body,
+    }
+    request = Request(
+        getattr(settings, "ZEPTOMAIL_API_URL", "https://cpaas.zoho.in/v1.1/email"),
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Accept": "application/json",
+            "Authorization": authorization,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=settings.EMAIL_TIMEOUT) as response:
+            response.read()
+        return 1
+    except HTTPError as exc:
+        raise RuntimeError(f"ZeptoMail API rejected the email (HTTP {exc.code}).") from exc
+    except URLError as exc:
+        raise RuntimeError("Could not connect to the ZeptoMail API.") from exc
 
 
 def send_transactional_email(
@@ -18,6 +68,7 @@ def send_transactional_email(
     recipient_name: str = "",
     highlight: str = "",
     notice: str = "",
+    action: tuple[str, str] | None = None,
 ) -> int:
     """Send a personalized, branded transactional email through Django."""
     safe_heading = escape(heading)
@@ -27,6 +78,7 @@ def send_transactional_email(
     safe_notice = escape(notice.strip()).replace("\n", "<br>")
     safe_logo_url = escape(settings.EMAIL_LOGO_URL, quote=True)
     greeting = f"Hello {safe_name}," if safe_name else "Hello,"
+    plain_greeting = f"Hello {recipient_name.strip()}," if safe_name else "Hello,"
 
     highlight_html = ""
     if safe_highlight:
@@ -46,7 +98,18 @@ def send_transactional_email(
           </div>
         """
 
-    plain_parts = [greeting, heading, message]
+    action_html = ""
+    plain_parts = [plain_greeting, heading, message]
+    if action:
+        action_label, action_url = action
+        parsed_url = urlsplit(action_url)
+        if parsed_url.scheme in {"http", "https"} and parsed_url.netloc:
+            plain_parts.append(f"{action_label}: {action_url}")
+            action_html = f"""
+                <p style="margin:24px 0 0">
+                  <a href="{escape(action_url, quote=True)}" style="display:inline-block;padding:12px 20px;border-radius:8px;background:#b83e12;color:#fff;font-size:16px;font-weight:700;text-decoration:none">{escape(action_label)}</a>
+                </p>
+            """
     if highlight:
         plain_parts.append(f"Verification code: {highlight}")
     if notice:
@@ -73,6 +136,7 @@ def send_transactional_email(
                 <p style="margin:0 0 18px;color:#36445d;font-size:16px;line-height:1.6">{greeting}</p>
                 <h1 style="margin:0 0 16px;color:#13233f;font-size:26px;line-height:1.25">{safe_heading}</h1>
                 <div style="color:#36445d;font-size:16px;line-height:1.7">{safe_message}</div>
+                {action_html}
                 {highlight_html}
                 {notice_html}
                 <p style="margin:26px 0 0;color:#566176;font-size:14px;line-height:1.6">Need help? Contact our careers team at <a href="mailto:{SUPPORT_EMAIL}" style="color:#d94f16;font-weight:700;text-decoration:none">{SUPPORT_EMAIL}</a>.</p>
@@ -95,6 +159,8 @@ def send_transactional_email(
         to=[recipient],
     )
     email.attach_alternative(html_body, "text/html")
+    if settings.EMAIL_PROVIDER == "zeptomail_api":
+        return _send_with_zeptomail_api(email)
     return email.send(fail_silently=False)
 
 
@@ -126,10 +192,10 @@ def send_application_update(*, application, status_label: str, reason: str = "")
     messages = {
         "ON_HOLD": "Your application is currently on hold while our hiring team completes its review.",
         "REJECTED": "Thank you for your interest. After careful review, we will not be moving forward with this application.",
-        "SHORTLISTED": "Your application has been shortlisted and will move to the next stage.",
-        "OFFER_ISSUED": "An offer has been issued for your application. Please check your registered email for the offer letter and response instructions.",
+        "SHORTLISTED": "Your application has been shortlisted. We'll send you the next steps when they are confirmed.",
+        "OFFER_ISSUED": "Your offer is ready to review in the candidate portal. You'll also receive an email with the response deadline.",
     }
-    message = messages.get(application.current_status, f"Your application has moved to the {status_label} stage.")
+    message = messages.get(application.current_status, f"The status of your application for {application.job.title} is now {status_label.lower()}.")
     if reason:
         message += f"\n\nRecruitment team note: {reason}"
     notification = Notification.objects.create(
@@ -144,9 +210,10 @@ def send_application_update(*, application, status_label: str, reason: str = "")
         sent = send_transactional_email(
             recipient=candidate.email,
             recipient_name=candidate.name,
-            subject=f"Update on your {COMPANY_NAME} application – {application.job.title}",
-            heading=f"Application status: {status_label}",
+            subject=f"{application.job.title} application update — {status_label}",
+            heading=status_label,
             message=message,
+            action=("View application", _candidate_url(f"applications/{application.public_id}")),
         )
         notification.status = Notification.Status.SENT if sent else Notification.Status.FAILED
         notification.sent_at = timezone.now() if sent else None
@@ -164,10 +231,9 @@ def send_application_submitted(*, application) -> int:
 
     candidate = application.candidate
     message = (
-        f"Your application for {application.job.title} has been submitted successfully.\n\n"
+        f"Thank you for applying for the {application.job.title} role at Senzoft. We've received your application.\n\n"
         f"Application ID: {application.public_id}\n"
-        "We will notify you when the recruitment team updates your application or schedules an interview. "
-        "For the latest information, sign in to the Senzoft Careers portal and check your application status."
+        "We'll email you when there's an update. You can also track your application in the candidate portal."
     )
     notification = Notification.objects.create(
         candidate=candidate,
@@ -186,8 +252,9 @@ def send_application_submitted(*, application) -> int:
             recipient=candidate.email,
             recipient_name=candidate.name,
             subject=f"Application received – {application.job.title}",
-            heading="Application submitted successfully",
+            heading="We received your application",
             message=message,
+            action=("View application", _candidate_url(f"applications/{application.public_id}")),
         )
         notification.status = Notification.Status.SENT if sent else Notification.Status.FAILED
         notification.sent_at = timezone.now() if sent else None
@@ -202,31 +269,134 @@ def send_application_submitted(*, application) -> int:
 def send_interview_update(*, interview) -> int:
     from .models import Notification
 
-    candidate = interview.application.candidate
-    status_label = interview.get_status_display()
-    type_label = interview.get_interview_type_display()
-    is_ai_ready = interview.interview_type == "AI_SCREENING" and interview.status == "READY"
-    schedule = interview.scheduled_at.strftime("%d %b %Y, %I:%M %p %Z") if interview.scheduled_at else ("Available now" if is_ai_ready else "To be confirmed")
-    expiry = interview.expires_at.strftime("%d %b %Y, %I:%M %p %Z") if interview.expires_at else "Not specified"
-    if is_ai_ready:
-        message = (
-            f"Your first-round AI pre-screening for {interview.application.job.title} is ready.\n\n"
-            f"Availability: {schedule}.\nComplete by: {expiry}.\n\n"
-            "The interview asks role-related questions and records your answer transcripts. "
-            "Its structured results support human recruiter review and never make an automatic hiring decision.\n\n"
-            "Sign in to your candidate portal, open Events, and select the interview when you are ready."
-        )
+    application = interview.application
+    candidate = application.candidate
+    job_title = application.job.title
+    config = interview.configuration or {}
+    is_ai = interview.interview_type == "AI_SCREENING"
+    round_label = f"Round {config['round']} · " if config.get("round") else ""
+    interview_name = "AI pre-screen" if is_ai else f"{interview.get_interview_type_display()} interview"
+    interview_label = f"{round_label}{interview_name}"
+    action = ("View interview details", _candidate_url(f"applications/{application.public_id}"))
+
+    if is_ai and interview.status == "READY":
+        heading = "Your AI pre-screen is ready"
+        lines = [
+            f"You can now complete the first-round pre-screen for {job_title}.",
+            "The questions relate to the role. The recruitment team reviews your answer transcripts.",
+        ]
+        if interview.expires_at:
+            lines.insert(1, f"Complete by: {_email_datetime(interview.expires_at)}")
+        action = ("Start pre-screen", _candidate_url(f"interviews/{interview.public_id}"))
+        message = "\n\n".join(lines)
+    elif interview.status == "SCHEDULED":
+        heading = f"{interview_name} scheduled"
+        details = [f"Interview: {interview_label}"]
+        details.append(f"When: {_email_datetime(interview.scheduled_at)}" if interview.scheduled_at else "Date and time to be confirmed.")
+        if config.get("duration_minutes"):
+            details.append(f"Duration: {config['duration_minutes']} minutes")
+        if config.get("interview_format") == "FACE_TO_FACE":
+            details.append("Format: In person")
+            if config.get("location_address"):
+                details.append(f"Location: {config['location_address']}")
+            contact = " · ".join(str(config[key]) for key in ("contact_person", "contact_phone") if config.get(key))
+            if contact:
+                details.append(f"On-site contact: {contact}")
+            next_step = "Open your interview details for directions and the latest information."
+        elif is_ai:
+            next_step = "Sign in to the candidate portal to open the pre-screen when it becomes available."
+        else:
+            details.append("Format: Online")
+            next_step = "Open your interview details to find the meeting link and add the appointment to your calendar."
+        parts = [f"We'd like to invite you to an interview for {job_title}." if not is_ai else f"We've scheduled your AI pre-screen for {job_title}.", "\n".join(details)]
+        if interview.notes.strip():
+            parts.append(f"Recruitment team note: {interview.notes.strip()}")
+        parts.append(next_step)
+        if not is_ai:
+            parts.append("If you need to reschedule, please contact our careers team.")
+        message = "\n\n".join(parts)
     else:
-        message = f"Your {type_label} interview for {interview.application.job.title} is {status_label.lower()}.\n\nScheduled time: {schedule}.\n\nSign in to your candidate portal to see the latest status."
-    notification = Notification.objects.create(candidate=candidate, application=interview.application, notification_type="INTERVIEW_STATUS_CHANGED", channel=Notification.Channel.EMAIL, recipient=candidate.email, payload={"title": f"Interview update: {interview.application.job.title}", "message": message, "interview_id": interview.public_id, "status": interview.status})
+        heading, update = {
+            "CANCELLED": ("Interview cancelled", "You can disregard the previous invitation."),
+            "COMPLETED": ("Interview completed", "Thank you for taking part. We'll contact you when there's an update on your application."),
+            "NO_SHOW": ("Interview attendance update", "We marked this interview as missed. Contact our careers team if you believe this is an error."),
+            "EXPIRED": ("Interview window closed", "Contact our careers team if you need help with next steps."),
+        }.get(interview.status, ("Interview update", "Check your candidate portal for the latest details."))
+        message = f"Interview: {interview_label} for {job_title}\nStatus: {interview.get_status_display()}\n\n{update}"
+
+    notification = Notification.objects.create(
+        candidate=candidate,
+        application=application,
+        notification_type="INTERVIEW_STATUS_CHANGED",
+        channel=Notification.Channel.EMAIL,
+        recipient=candidate.email,
+        payload={"title": f"{heading} — {job_title}", "message": message, "interview_id": interview.public_id, "status": interview.status},
+    )
     try:
         sent = send_transactional_email(
             recipient=candidate.email,
             recipient_name=candidate.name,
-            subject=f"Interview update – {interview.application.job.title}",
-            heading=f"Interview status: {status_label}",
+            subject=f"{heading} — {job_title}",
+            heading=heading,
             message=message,
+            action=action,
         )
+        notification.status = Notification.Status.SENT if sent else Notification.Status.FAILED
+        notification.sent_at = timezone.now() if sent else None
+    except Exception as exc:
+        notification.status = Notification.Status.FAILED
+        notification.failure_reason = str(exc)[:2000]
+    notification.attempts = 1
+    notification.save(update_fields=("status", "sent_at", "attempts", "failure_reason"))
+    return int(notification.status == Notification.Status.SENT)
+
+
+def send_document_request_notice(*, application) -> int:
+    from .models import Notification
+
+    message = (
+        f"To continue your application for {application.job.title}, please upload the requested files "
+        "in the Documents section of your candidate portal. You can check their review status there after uploading.\n\n"
+        "Please use the portal when submitting identity documents or other personal files."
+    )
+    notification = Notification.objects.create(
+        candidate=application.candidate, application=application,
+        notification_type="DOCUMENTS_REQUESTED", channel=Notification.Channel.EMAIL,
+        recipient=application.candidate.email,
+        payload={"title": "Documents requested", "message": message},
+    )
+    try:
+        sent = send_transactional_email(recipient=application.candidate.email, recipient_name=application.candidate.name, subject=f"Documents requested for {application.job.title}", heading="Please upload your documents", message=message, action=("Upload documents", _candidate_url("documents")))
+        notification.status = Notification.Status.SENT if sent else Notification.Status.FAILED
+        notification.sent_at = timezone.now() if sent else None
+    except Exception as exc:
+        notification.status = Notification.Status.FAILED
+        notification.failure_reason = str(exc)[:2000]
+    notification.attempts = 1
+    notification.save(update_fields=("status", "sent_at", "attempts", "failure_reason"))
+    return int(notification.status == Notification.Status.SENT)
+
+
+def send_offer_notice(*, offer) -> int:
+    from .models import Notification
+
+    portal_url = _candidate_url(f"offers/{offer.public_id}")
+    message = (
+        f"We're pleased to offer you the {offer.application.job.title} role at Senzoft. "
+        "Sign in to review the offer terms and record your decision. If you accept, enter your full legal name to sign."
+    )
+    if offer.offer_details.strip():
+        message += f"\n\nOffer details\n{offer.offer_details.strip()}"
+    if offer.expires_at:
+        message += f"\n\nRespond by: {_email_datetime(offer.expires_at)}"
+    notification = Notification.objects.create(
+        candidate=offer.candidate, application=offer.application,
+        notification_type="OFFER_ISSUED", channel=Notification.Channel.EMAIL,
+        recipient=offer.candidate.email,
+        payload={"title": "Offer issued", "message": message},
+    )
+    try:
+        sent = send_transactional_email(recipient=offer.candidate.email, recipient_name=offer.candidate.name, subject=f"Offer issued for {offer.application.job.title}", heading="Your offer is ready to review", message=message, action=("Review offer", portal_url))
         notification.status = Notification.Status.SENT if sent else Notification.Status.FAILED
         notification.sent_at = timezone.now() if sent else None
     except Exception as exc:
@@ -241,11 +411,12 @@ def send_application_attachment_notice(*, attachment, access_url: str) -> int:
     if not attachment.visible_to_candidate:
         return 0
     application = attachment.application
-    message = f"The recruitment team added {attachment.title} to your application for {application.job.title}.\n\nOpen: {access_url}"
+    message = f"The recruitment team added {attachment.title} to your application for {application.job.title}."
     return send_transactional_email(
         recipient=application.candidate.email,
         recipient_name=application.candidate.name,
         subject=f"New application document – {application.job.title}",
-        heading="A new item is available",
+        heading="A new application document is available",
         message=message,
+        action=("Open document", access_url),
     )

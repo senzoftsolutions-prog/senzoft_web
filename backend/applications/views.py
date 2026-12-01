@@ -5,7 +5,6 @@ from django.db import IntegrityError, transaction
 from django.conf import settings
 from django.core import signing
 from django.http import FileResponse
-from django.urls import reverse
 from django.utils import timezone
 from uuid import uuid4
 from rest_framework import generics, serializers, status
@@ -16,7 +15,7 @@ from rest_framework.views import APIView
 from core.permissions import IsCandidate
 from .models import Application, BackgroundVerification, Document, Interview, Joining, Offer
 from .serializers import ApplicationSerializer, BackgroundVerificationSerializer, DocumentSerializer, InterviewSerializer, JoiningSerializer, OfferSerializer
-from .storage import StorageConfigurationError, bucket_name, delete_local_file, is_local_key, local_file_size, local_storage_path, missing_storage_configuration, save_local_file, storage_client
+from .storage import StorageConfigurationError, bucket_name, delete_local_file, is_local_key, local_file_size, local_storage_path, missing_storage_configuration, private_document_url, PREVIEW_TYPES, save_local_file, storage_client
 from notifications.email import send_application_submitted, send_application_update
 from audit.services import write_audit
 
@@ -140,11 +139,7 @@ class CandidateResumeView(APIView):
 
     def get(self, request):
         document = self._document(request)
-        if is_local_key(document.storage_key):
-            token = signing.dumps({"document_id": document.public_id}, salt="private-resume-download")
-            url = request.build_absolute_uri(reverse("private-resume-download", kwargs={"token": token}))
-        else:
-            url = storage_client().generate_presigned_url("get_object", Params={"Bucket": bucket_name(), "Key": document.storage_key, "ResponseContentDisposition": f'attachment; filename="{document.file_name}"'}, ExpiresIn=300)
+        url = private_document_url(request, document)
         return Response({"download_url": url, "expires_in": 300})
 
     def delete(self, request):
@@ -196,19 +191,21 @@ class PrivateResumeDownloadView(APIView):
             payload = signing.loads(token, salt="private-resume-download", max_age=300)
             document = Document.objects.get(
                 public_id=payload["document_id"],
-                document_type=Document.Type.RESUME,
-                upload_status=Document.UploadStatus.UPLOADED,
+                upload_status__in=(Document.UploadStatus.UPLOADED, Document.UploadStatus.REVIEWED, Document.UploadStatus.REJECTED),
             )
             if not is_local_key(document.storage_key):
                 raise Document.DoesNotExist
-            return FileResponse(
+            response = FileResponse(
                 local_storage_path(document.storage_key).open("rb"),
-                as_attachment=True,
+                as_attachment=not (payload.get("preview") and document.mime_type in PREVIEW_TYPES),
                 filename=Path(document.file_name).name,
                 content_type=document.mime_type,
             )
+            response["Cache-Control"] = "private, no-store"
+            response["X-Content-Type-Options"] = "nosniff"
+            return response
         except (signing.BadSignature, signing.SignatureExpired, Document.DoesNotExist, KeyError, OSError):
-            return Response({"detail": "This resume download link is invalid or expired."}, status=404)
+            return Response({"detail": "This private document download link is invalid or expired."}, status=404)
 
 
 def _candidate_bgv(request, allow_completed=False):
@@ -243,6 +240,8 @@ class CandidateBgvDocumentUploadRequestView(APIView):
         mime_type = str(request.data.get("mime_type", "")).strip().lower()
         requested_type = str(request.data.get("document_type", Document.Type.OTHER)).upper()
         document_type = requested_type if requested_type in {
+            Document.Type.PAN, Document.Type.AADHAAR, Document.Type.DEGREE_CERTIFICATE,
+            Document.Type.TWELFTH_CERTIFICATE, Document.Type.TENTH_CERTIFICATE,
             Document.Type.IDENTITY, Document.Type.EDUCATION, Document.Type.EXPERIENCE,
             Document.Type.ADDRESS_PROOF, Document.Type.OTHER,
         } else Document.Type.OTHER
@@ -262,6 +261,10 @@ class CandidateBgvDocumentUploadRequestView(APIView):
             candidate=bgv.candidate, application=bgv.application, document_type=document_type,
             file_name=file_name[:255], file_size=file_size, mime_type=mime_type, storage_key=key,
         )
+        if missing_storage_configuration() and settings.DEBUG:
+            document.storage_key = f"local:{key}"
+            document.save(update_fields=("storage_key", "updated_at"))
+            return Response({"document_id": document.public_id, "upload_mode": "api", "upload_url": "", "upload_fields": {}, "expires_in": 600})
         try:
             upload = storage_client().generate_presigned_post(
                 Bucket=bucket_name(), Key=key, Fields={"Content-Type": mime_type},
@@ -282,6 +285,23 @@ class CandidateBgvDocumentUploadRequestView(APIView):
         })
 
 
+class CandidateBgvDocumentObjectUploadView(APIView):
+    permission_classes = [IsCandidate]
+
+    def post(self, request):
+        bgv = _candidate_bgv(request)
+        document = generics.get_object_or_404(Document, candidate=bgv.candidate, application=bgv.application, public_id=request.data.get("document_id"), upload_status=Document.UploadStatus.PENDING)
+        uploaded = request.FILES.get("file")
+        if not is_local_key(document.storage_key):
+            raise serializers.ValidationError({"file": "This upload must use the provided object-storage form."})
+        if not uploaded or uploaded.size < 1 or uploaded.size > 10 * 1024 * 1024:
+            raise serializers.ValidationError({"file": "Choose a document up to 10 MB."})
+        if uploaded.content_type != document.mime_type:
+            raise serializers.ValidationError({"file": "The uploaded file type does not match the request."})
+        save_local_file(document.storage_key, uploaded)
+        return Response({"uploaded": True})
+
+
 class CandidateBgvDocumentCompleteView(APIView):
     permission_classes = [IsCandidate]
 
@@ -292,7 +312,7 @@ class CandidateBgvDocumentCompleteView(APIView):
             public_id=request.data.get("document_id"), upload_status=Document.UploadStatus.PENDING,
         )
         try:
-            stored = storage_client().head_object(Bucket=bucket_name(), Key=document.storage_key)
+            stored = {"ContentLength": local_file_size(document.storage_key)} if is_local_key(document.storage_key) else storage_client().head_object(Bucket=bucket_name(), Key=document.storage_key)
         except Exception as exc:
             raise serializers.ValidationError({"file": "The uploaded document could not be verified."}) from exc
         actual_size = int(stored.get("ContentLength", 0))
@@ -302,6 +322,11 @@ class CandidateBgvDocumentCompleteView(APIView):
         document.upload_status = Document.UploadStatus.UPLOADED
         document.uploaded_at = timezone.now()
         document.save(update_fields=("file_size", "upload_status", "uploaded_at", "updated_at"))
+        if not Document.objects.filter(application=bgv.application, upload_status=Document.UploadStatus.PENDING).exists():
+            application = bgv.application
+            if application.current_status == Application.Status.DOCUMENTS_REQUESTED:
+                actor = application.candidate.user
+                application.transition_to(Application.Status.DOCUMENTS_SUBMITTED, actor, "Candidate uploaded all requested documents.")
         return Response(DocumentSerializer(document).data)
 
 
@@ -318,12 +343,9 @@ class CandidateBgvDocumentView(APIView):
 
     def get(self, request, document_id):
         _, document = self._document(request, document_id)
-        url = storage_client().generate_presigned_url(
-            "get_object", Params={
-                "Bucket": bucket_name(), "Key": document.storage_key,
-                "ResponseContentDisposition": f'attachment; filename="{document.file_name}"',
-            }, ExpiresIn=300,
-        )
+        if document.upload_status == Document.UploadStatus.PENDING:
+            return Response({"detail": "This upload is still pending."}, status=409)
+        url = private_document_url(request, document)
         return Response({"download_url": url, "expires_in": 300})
 
     def delete(self, request, document_id):
@@ -331,7 +353,10 @@ class CandidateBgvDocumentView(APIView):
         if bgv.status == BackgroundVerification.Status.COMPLETED:
             raise PermissionDenied("Completed verification documents cannot be removed.")
         try:
-            storage_client().delete_object(Bucket=bucket_name(), Key=document.storage_key)
+            if is_local_key(document.storage_key):
+                delete_local_file(document.storage_key)
+            else:
+                storage_client().delete_object(Bucket=bucket_name(), Key=document.storage_key)
         except Exception:
             pass
         document.delete()
@@ -407,7 +432,17 @@ class CandidateOfferDecisionView(APIView):
         if offer.status not in {Offer.Status.ISSUED, Offer.Status.VIEWED}:
             return Response({"detail": "This offer can no longer be changed."}, status=status.HTTP_409_CONFLICT)
         now = timezone.now()
+        if offer.expires_at and offer.expires_at <= now:
+            offer.status = Offer.Status.EXPIRED
+            offer.save(update_fields=("status", "updated_at"))
+            return Response({"detail": "The offer response period has expired."}, status=status.HTTP_409_CONFLICT)
         if self.decision == "accept":
+            signed_name = str(request.data.get("signed_name", "")).strip()
+            if not signed_name:
+                raise serializers.ValidationError({"signed_name": "Enter your full name to sign the offer."})
+            if len(signed_name) > 160:
+                raise serializers.ValidationError({"signed_name": "The name must be 160 characters or fewer."})
+            offer.signed_name = signed_name
             offer.status, offer.accepted_at = Offer.Status.ACCEPTED, now
             application_status = Application.Status.OFFER_ACCEPTED
             action = "OFFER_ACCEPTED"
@@ -418,13 +453,17 @@ class CandidateOfferDecisionView(APIView):
         offer.updated_by = request.user
         offer.save()
         if application_status in Application.TRANSITIONS.get(offer.application.current_status, set()):
-            offer.application.transition_to(application_status, request.user, f"Candidate chose to {self.decision} the offer")
+            reason = f"Candidate signed and accepted the offer as {offer.signed_name}" if self.decision == "accept" else "Candidate chose to decline the offer"
+            offer.application.transition_to(application_status, request.user, reason)
             send_application_update(
                 application=offer.application,
                 status_label=offer.application.get_current_status_display(),
                 reason=f"You chose to {self.decision} the offer.",
             )
-        write_audit(actor=request.user, action=action, entity="Offer", entity_id=offer.public_id)
+        metadata = {"candidate_id": offer.candidate.public_id}
+        if self.decision == "accept":
+            metadata["signed_name"] = offer.signed_name
+        write_audit(actor=request.user, action=action, entity="Offer", entity_id=offer.public_id, metadata=metadata)
         return Response(OfferSerializer(offer).data)
 
 

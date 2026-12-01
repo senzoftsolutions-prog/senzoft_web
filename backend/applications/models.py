@@ -17,7 +17,9 @@ class Application(TimeStampedModel):
         AI_INTERVIEW_IN_PROGRESS = "AI_INTERVIEW_IN_PROGRESS", "AI interview in progress"
         AI_INTERVIEW_COMPLETED = "AI_INTERVIEW_COMPLETED", "AI interview completed"
         TECHNICAL_INTERVIEW = "TECHNICAL_INTERVIEW", "Technical interview"
+        ROUND_2_SHORTLISTED = "ROUND_2_SHORTLISTED", "Round 2 shortlisted"
         HR_INTERVIEW = "HR_INTERVIEW", "HR interview"
+        SELECTED = "SELECTED", "Selected"
         DOCUMENTS_REQUESTED = "DOCUMENTS_REQUESTED", "Documents requested"
         DOCUMENTS_SUBMITTED = "DOCUMENTS_SUBMITTED", "Documents submitted"
         BACKGROUND_VERIFICATION = "BACKGROUND_VERIFICATION", "Background verification"
@@ -35,22 +37,24 @@ class Application(TimeStampedModel):
 
     TERMINAL = {Status.JOINED, Status.REJECTED, Status.WITHDRAWN, Status.CANCELLED, Status.OFFER_DECLINED, Status.NO_SHOW}
     TRANSITIONS = {
-        Status.APPLIED: {Status.TALENT_REVIEW, Status.AI_INTERVIEW_INVITED, Status.WITHDRAWN, Status.REJECTED, Status.CANCELLED, Status.ON_HOLD},
-        Status.TALENT_REVIEW: {Status.SHORTLISTED, Status.AI_INTERVIEW_INVITED, Status.REJECTED, Status.ON_HOLD, Status.CANCELLED},
-        Status.SHORTLISTED: {Status.AI_INTERVIEW_INVITED, Status.TECHNICAL_INTERVIEW, Status.REJECTED, Status.ON_HOLD},
-        Status.AI_INTERVIEW_INVITED: {Status.AI_INTERVIEW_IN_PROGRESS, Status.REJECTED, Status.NO_SHOW, Status.ON_HOLD},
+        Status.APPLIED: {Status.TALENT_REVIEW, Status.WITHDRAWN, Status.REJECTED, Status.CANCELLED, Status.ON_HOLD},
+        Status.TALENT_REVIEW: {Status.SHORTLISTED, Status.REJECTED, Status.ON_HOLD, Status.CANCELLED},
+        Status.SHORTLISTED: {Status.AI_INTERVIEW_INVITED, Status.TECHNICAL_INTERVIEW, Status.HR_INTERVIEW, Status.REJECTED, Status.ON_HOLD},
+        Status.AI_INTERVIEW_INVITED: {Status.AI_INTERVIEW_IN_PROGRESS, Status.TECHNICAL_INTERVIEW, Status.HR_INTERVIEW, Status.REJECTED, Status.NO_SHOW, Status.ON_HOLD},
         Status.AI_INTERVIEW_IN_PROGRESS: {Status.AI_INTERVIEW_COMPLETED, Status.CANCELLED},
-        Status.AI_INTERVIEW_COMPLETED: {Status.TECHNICAL_INTERVIEW, Status.REJECTED, Status.ON_HOLD},
-        Status.TECHNICAL_INTERVIEW: {Status.HR_INTERVIEW, Status.REJECTED, Status.NO_SHOW, Status.ON_HOLD},
-        Status.HR_INTERVIEW: {Status.DOCUMENTS_REQUESTED, Status.REJECTED, Status.NO_SHOW, Status.ON_HOLD},
+        Status.AI_INTERVIEW_COMPLETED: {Status.TECHNICAL_INTERVIEW, Status.HR_INTERVIEW, Status.REJECTED, Status.ON_HOLD},
+        Status.TECHNICAL_INTERVIEW: {Status.ROUND_2_SHORTLISTED, Status.HR_INTERVIEW, Status.REJECTED, Status.NO_SHOW, Status.ON_HOLD},
+        Status.ROUND_2_SHORTLISTED: {Status.HR_INTERVIEW, Status.REJECTED, Status.NO_SHOW, Status.ON_HOLD},
+        Status.HR_INTERVIEW: {Status.SELECTED, Status.REJECTED, Status.NO_SHOW, Status.ON_HOLD},
+        Status.SELECTED: {Status.DOCUMENTS_REQUESTED, Status.OFFER_ISSUED, Status.REJECTED, Status.ON_HOLD},
         Status.DOCUMENTS_REQUESTED: {Status.DOCUMENTS_SUBMITTED, Status.CANCELLED},
-        Status.DOCUMENTS_SUBMITTED: {Status.BACKGROUND_VERIFICATION, Status.CANCELLED},
+        Status.DOCUMENTS_SUBMITTED: {Status.BACKGROUND_VERIFICATION, Status.OFFER_ISSUED, Status.CANCELLED},
         Status.BACKGROUND_VERIFICATION: {Status.BGV_COMPLETED, Status.REJECTED, Status.ON_HOLD},
         Status.BGV_COMPLETED: {Status.OFFER_ISSUED, Status.REJECTED},
         Status.OFFER_ISSUED: {Status.OFFER_ACCEPTED, Status.OFFER_DECLINED, Status.CANCELLED},
         Status.OFFER_ACCEPTED: {Status.JOINING_PROCESS, Status.CANCELLED},
         Status.JOINING_PROCESS: {Status.JOINED, Status.NO_SHOW, Status.CANCELLED},
-        Status.ON_HOLD: {Status.TALENT_REVIEW, Status.SHORTLISTED, Status.TECHNICAL_INTERVIEW, Status.HR_INTERVIEW, Status.CANCELLED},
+        Status.ON_HOLD: {Status.TALENT_REVIEW, Status.SHORTLISTED, Status.ROUND_2_SHORTLISTED, Status.SELECTED, Status.CANCELLED},
     }
 
     public_id = models.CharField(max_length=20, unique=True, editable=False, default=application_id)
@@ -68,9 +72,9 @@ class Application(TimeStampedModel):
         constraints = [models.UniqueConstraint(fields=("candidate", "job"), name="unique_candidate_job_application")]
         indexes = [models.Index(fields=("current_status", "applied_at"))]
 
-    def transition_to(self, new_status, actor, reason=""):
+    def transition_to(self, new_status, actor, reason="", allow_any=False):
         allowed = self.TRANSITIONS.get(self.current_status, set())
-        if new_status not in allowed:
+        if new_status not in allowed and not allow_any:
             raise ValidationError(f"Cannot transition from {self.current_status} to {new_status}.")
         previous = self.current_status
         with transaction.atomic():
@@ -225,6 +229,11 @@ class InterviewEvaluation(TimeStampedModel):
 class Document(TimeStampedModel):
     class Type(models.TextChoices):
         RESUME = "RESUME", "Resume"
+        PAN = "PAN", "PAN card"
+        AADHAAR = "AADHAAR", "Aadhaar card"
+        DEGREE_CERTIFICATE = "DEGREE_CERTIFICATE", "Degree certificate"
+        TWELFTH_CERTIFICATE = "TWELFTH_CERTIFICATE", "12th certificate"
+        TENTH_CERTIFICATE = "TENTH_CERTIFICATE", "10th certificate"
         IDENTITY = "IDENTITY", "Identity"
         EDUCATION = "EDUCATION", "Education"
         EXPERIENCE = "EXPERIENCE", "Experience"
@@ -289,6 +298,8 @@ class Offer(TimeStampedModel):
     accepted_at = models.DateTimeField(null=True, blank=True)
     declined_at = models.DateTimeField(null=True, blank=True)
     joining_date = models.DateField(null=True, blank=True)
+    offer_details = models.TextField(blank=True)
+    signed_name = models.CharField(max_length=160, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="offers_created")
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="offers_updated")
 
