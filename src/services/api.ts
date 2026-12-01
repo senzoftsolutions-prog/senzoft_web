@@ -1,3 +1,4 @@
+import { apiRequest } from "./api/client";
 import { companyEmail } from "../content/company";
 import type { ApiResponse, ContactSubmission, JobApplication } from "../types";
 import { validateContactForm } from "../pages/contactValidation";
@@ -20,18 +21,11 @@ export const submitContactForm = (payload: ContactSubmission) => {
   if (Object.keys(errors).length > 0) {
     throw new Error(Object.values(errors)[0]);
   }
-  return fetch("/api/contact", {
+  return apiRequest<{ message: string }>("contact/", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...payload, website: "" }),
     signal: AbortSignal.timeout(15000),
-  }).then(async (response) => {
-    const result = await response.json().catch(() => ({})) as { message?: string };
-    if (!response.ok) {
-      throw new Error(result.message || `Your message could not be sent. Please try again or email ${companyEmail}.`);
-    }
-    return { data: payload, message: result.message || "Thank you. Your enquiry has been sent to SENZOFT." };
-  });
+  }, null, false).then(({ message }) => ({ data: payload, message }));
 };
 export const submitJobApplication = (payload: JobApplication) => submitForm("career-interest", payload, "Thank you. Your expression of interest has been sent.");
 export const submitTalentInterest = (email: string) => submitForm("talent-network", { email, consent: true }, "Thank you. Your talent network request has been sent.");

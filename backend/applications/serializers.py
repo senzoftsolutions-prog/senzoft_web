@@ -161,6 +161,7 @@ class ApplicationAdminSerializer(serializers.ModelSerializer):
 class TransitionSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=Application.Status.choices)
     reason = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+    message = serializers.CharField(required=False, max_length=2000)
 
 
 class InterviewScheduleSerializer(serializers.Serializer):

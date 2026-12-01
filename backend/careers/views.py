@@ -1,3 +1,5 @@
+import logging
+import os
 from django.conf import settings
 from django.db.models import Count
 from django.utils import timezone
@@ -13,11 +15,12 @@ from .hrms_bridge import HRMSBridgeError, list_hrms_jobs, submit_hrms_applicatio
 from core.permissions import IsCandidate, IsRecruitmentStaff
 from audit.services import write_audit
 from applications.serializers import ApplicationSerializer
-from .models import CandidateProfile, Job
+from .models import CandidateProfile, ContactEnquiry, Job
 from applications.models import Application, Document
 from applications.storage import bucket_name, storage_client
 import hmac
-from .serializers import CandidateProfileSerializer, JobAdminSerializer, PublicJobSerializer
+from .serializers import CandidateProfileSerializer, ContactEnquirySerializer, ContactEnquirySubmissionSerializer, JobAdminSerializer, PublicJobSerializer
+from notifications.email import send_transactional_email
 
 
 def public_hrms_job(job):
@@ -377,3 +380,39 @@ class AdminJobViewSet(viewsets.ModelViewSet):
         job.save(update_fields=("status", "updated_by", "updated_at"))
         write_audit(actor=request.user, action="JOB_UPDATED", entity="Job", entity_id=job.public_id, metadata={"status": "ARCHIVED"})
         return Response(self.get_serializer(job).data)
+
+
+class ContactEnquiryView(APIView):
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny]
+    throttle_scope = "contact"
+
+    def post(self, request):
+        serializer = ContactEnquirySubmissionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        enquiry = serializer.save()
+        try:
+            sent = send_transactional_email(
+                recipient=os.getenv("CONTACT_RECIPIENT_EMAIL") or "info@senzoft.com",
+                subject=f"[Website enquiry] {' '.join(enquiry.enquiry_type.split())}",
+                heading=f"New {enquiry.enquiry_type.lower()} enquiry",
+                message=(
+                    f"Name: {enquiry.name}\nEmail: {enquiry.email}\nCompany: {enquiry.company}\n"
+                    f"Country: {enquiry.country}\nPhone: {enquiry.phone or 'Not provided'}\n\n{enquiry.message}"
+                ),
+                reply_to=enquiry.email,
+                from_email=os.getenv("CONTACT_FROM_EMAIL", ""),
+            )
+            if sent:
+                enquiry.email_sent_at = timezone.now()
+                enquiry.save(update_fields=["email_sent_at", "updated_at"])
+        except Exception:
+            logging.getLogger(__name__).exception("Contact enquiry email failed for record %s", enquiry.pk)
+        return Response({"message": "Thank you. SENZOFT received your enquiry."}, status=status.HTTP_201_CREATED)
+
+
+class AdminContactEnquiryViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = ContactEnquiry.objects.all()
+    serializer_class = ContactEnquirySerializer
+    permission_classes = [IsRecruitmentStaff]
+    search_fields = ("name", "email", "company", "enquiry_type", "message")

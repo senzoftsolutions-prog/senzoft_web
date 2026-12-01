@@ -5,14 +5,15 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 from unittest.mock import MagicMock, patch
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 import tempfile
 
 from accounts.models import User
+from audit.models import AuditLog
 from careers.models import CandidateProfile, Job
-from .models import Application, ApplicationStatusHistory, BackgroundVerification, Document, Interview, Joining, Offer
+from .models import Application, ApplicationStatusHistory, BackgroundVerification, Document, Interview, InterviewQuestion, InterviewResponse, Joining, Offer
 from notifications.models import Notification
 
 
@@ -57,6 +58,38 @@ class RecruitmentFoundationTests(TestCase):
         self.assertEqual(application.status_history.count(), 1)
         with self.assertRaises(ValidationError):
             application.transition_to(Application.Status.JOINED, self.recruiter)
+
+    def test_admin_can_delete_application_with_related_records(self):
+        application = Application.objects.create(candidate=self.candidate, job=self.job)
+        application.transition_to(Application.Status.TALENT_REVIEW, self.superadmin)
+        interview = Interview.objects.create(application=application, interview_type=Interview.Type.TECHNICAL)
+        question = InterviewQuestion.objects.create(
+            interview=interview, sequence=1, question="Describe your experience.", category=InterviewQuestion.Category.EXPERIENCE,
+        )
+        InterviewResponse.objects.create(interview=interview, question_record=question, question=question.question)
+        offer = Offer.objects.create(application=application, candidate=self.candidate, created_by=self.superadmin, updated_by=self.superadmin)
+        Joining.objects.create(application=application, candidate=self.candidate, offer=offer, joining_date=timezone.localdate())
+        BackgroundVerification.objects.create(application=application, candidate=self.candidate)
+        Notification.objects.create(application=application, candidate=self.candidate, notification_type="APPLICATION_SUBMITTED", recipient=self.candidate.email)
+        document = self.add_uploaded_resume()
+        document.application = application
+        document.save(update_fields=["application"])
+
+        client = APIClient()
+        url = f"/api/v1/admin/applications/{application.public_id}/"
+        client.force_authenticate(self.candidate_user)
+        self.assertEqual(client.delete(url).status_code, 403)
+
+        client.force_authenticate(self.superadmin)
+        self.assertEqual(client.delete(url).status_code, 204)
+        self.assertEqual(client.get(url).status_code, 404)
+        self.assertFalse(InterviewResponse.objects.filter(interview=interview).exists())
+        self.assertFalse(Offer.objects.filter(pk=offer.pk).exists())
+        document.refresh_from_db()
+        self.assertIsNone(document.application_id)
+        self.assertEqual(document.candidate_id, self.candidate.pk)
+        self.assertTrue(AuditLog.objects.filter(action="APPLICATION_DELETED", entity_id=application.public_id).exists())
+        Application.objects.create(candidate=self.candidate, job=self.job)
 
     def test_candidate_can_only_read_own_application(self):
         application = Application.objects.create(candidate=self.candidate, job=self.job)
@@ -128,6 +161,32 @@ class RecruitmentFoundationTests(TestCase):
         )
         self.assertEqual(technical.status_code, 201)
         self.assertEqual(technical.data["interview_type"], Interview.Type.TECHNICAL)
+
+    @patch("notifications.email.send_transactional_email", side_effect=[1, RuntimeError("Provider unavailable")])
+    def test_admin_status_draft_persists_edited_message_and_reports_email_delivery(self, send):
+        application = Application.objects.create(candidate=self.candidate, job=self.job)
+        client = APIClient()
+        client.force_authenticate(self.superadmin)
+        url = f"/api/v1/admin/applications/{application.public_id}/"
+        draft = client.get(f"{url}status-draft/?status=SHORTLISTED")
+        self.assertEqual(draft.status_code, 200)
+        self.assertIn("shortlisted", draft.data["message"])
+        new_draft = client.get(f"{url}status-draft/?status=APPLIED")
+        self.assertIn(self.job.title, new_draft.data["message"])
+
+        message = "You are shortlisted for our engineering team. We will share the interview time soon."
+        updated = client.post(f"{url}transition/", {"status": "SHORTLISTED", "message": message}, format="json")
+        self.assertEqual(updated.status_code, 200)
+        self.assertTrue(updated.data["email_sent"])
+        self.assertEqual(send.call_args.kwargs["message"], message)
+        self.assertEqual(updated.data["status_history"][-1]["reason"], message)
+        self.assertEqual(datetime.fromisoformat(updated.json()["status_history"][-1]["timestamp"]), datetime.fromisoformat(updated.json()["status_changed_at"]))
+        self.assertEqual(Notification.objects.get(application=application).payload["message"], message)
+
+        saved = client.post(f"{url}transition/", {"status": "APPLIED", "message": new_draft.data["message"]}, format="json")
+        self.assertEqual(saved.status_code, 200)
+        self.assertFalse(saved.data["email_sent"])
+        self.assertEqual(saved.data["current_status"], "APPLIED")
 
     def test_admin_transition_endpoint_and_unauthorized_transition(self):
         application = Application.objects.create(candidate=self.candidate, job=self.job)
@@ -401,7 +460,7 @@ class RecruitmentFoundationTests(TestCase):
 
     def test_candidate_cannot_start_expired_interview(self):
         from django.utils import timezone
-        from datetime import timedelta
+        from datetime import datetime, timedelta
         application = Application.objects.create(candidate=self.candidate, job=self.job)
         interview = Interview.objects.create(application=application, interview_type=Interview.Type.AI_SCREENING, status=Interview.Status.READY, expires_at=timezone.now() - timedelta(minutes=1))
         client = APIClient()

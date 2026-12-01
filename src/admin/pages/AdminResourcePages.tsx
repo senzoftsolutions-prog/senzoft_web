@@ -19,6 +19,20 @@ const definitions: Record<
     detail?: boolean;
   }
 > = {
+  "contact-enquiries": {
+    title: "Contact enquiries",
+    kicker: "Website inbox",
+    description: "Appointment requests and other messages from the Contact page.",
+    detail: true,
+    columns: [
+      { key: "created_at", title: "Received", render: (row) => formatDate(row.created_at as string) },
+      { key: "name", title: "Name" },
+      { key: "company", title: "Company" },
+      { key: "enquiry_type", title: "Enquiry" },
+      { key: "email", title: "Email", render: (row) => <a href={`mailto:${String(row.email)}`}>{String(row.email)}</a> },
+      { key: "email_sent_at", title: "Email notification", render: (row) => row.email_sent_at ? "Sent" : "Unavailable" },
+    ],
+  },
   interviews: {
     title: "Interviews",
     kicker: "Recruitment",
@@ -404,7 +418,7 @@ export function AdminResourceDetailPage({
             ← {definition.title}
           </Link>
           <span className="admin-kicker">{definition.kicker}</span>
-          <h1>{row ? show(row.candidate_name ?? row.id) : definition.title}</h1>
+          <h1>{row ? show(row.candidate_name ?? row.name ?? row.id) : definition.title}</h1>
           <p>{id}</p>
         </div>
         {row?.status && <StatusBadge value={row.status} />}
@@ -423,7 +437,7 @@ export function AdminResourceDetailPage({
                 .map(([key, value]) => (
                   <div key={key}>
                     <dt>{label(key)}</dt>
-                    <dd>{show(value)}</dd>
+                    <dd className={resource === "contact-enquiries" && key === "message" ? "admin-enquiry-message" : undefined}>{resource === "contact-enquiries" && key.endsWith("_at") ? formatDate(value as string | null) : show(value)}</dd>
                   </div>
                 ))}
             </dl>

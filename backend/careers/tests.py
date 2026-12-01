@@ -1,8 +1,10 @@
+from unittest.mock import patch
+
 from django.test import TestCase
 from rest_framework.test import APIClient
 
 from accounts.models import User
-from .models import CandidateProfile, Job
+from .models import CandidateProfile, ContactEnquiry, Job
 
 
 class JobApiTests(TestCase):
@@ -52,3 +54,26 @@ class JobApiTests(TestCase):
         self.assertEqual(valid.data["skills"], ["Python", "Django"])
         invalid = client.patch("/api/v1/candidates/me/", {"experience": [{"company": "SENZOFT"}]}, format="json")
         self.assertEqual(invalid.status_code, 400)
+
+class ContactEnquiryTests(TestCase):
+    @patch("careers.views.send_transactional_email", side_effect=RuntimeError("Mail provider unavailable"))
+    def test_appointment_is_saved_and_visible_to_admin_when_email_fails(self, send):
+        payload = {
+            "name": "Example Contact", "email": "contact@example.com", "company": "Example Company",
+            "country": "IN", "phone": "+919999999999", "enquiryType": "Appointment",
+            "message": "I would like to arrange a consultation.", "consent": True,
+        }
+        client = APIClient()
+        self.assertEqual(client.post("/api/v1/contact/", payload, format="json").status_code, 201)
+        enquiry = ContactEnquiry.objects.get()
+        self.assertEqual(enquiry.enquiry_type, "Appointment")
+        self.assertIsNone(enquiry.email_sent_at)
+        self.assertEqual(send.call_args.kwargs["reply_to"], payload["email"])
+        self.assertIn(payload["message"], send.call_args.kwargs["message"])
+        candidate = User.objects.create_user(username="contact-candidate")
+        client.force_authenticate(candidate)
+        self.assertEqual(client.get("/api/v1/admin/contact-enquiries/").status_code, 403)
+        client.force_authenticate(User.objects.create_superuser(username="contact-owner", email="contact-owner@example.com"))
+        listed = client.get("/api/v1/admin/contact-enquiries/?search=Appointment")
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.data["results"][0]["message"], payload["message"])

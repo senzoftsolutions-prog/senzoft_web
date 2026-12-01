@@ -38,6 +38,7 @@ def _send_with_zeptomail_api(email: EmailMultiAlternatives) -> int:
         "subject": email.subject,
         "textbody": email.body,
         "htmlbody": html_body,
+        **({"reply_to": [{"address": parseaddr(address)[1]} for address in email.reply_to]} if email.reply_to else {}),
     }
     request = Request(
         getattr(settings, "ZEPTOMAIL_API_URL", "https://cpaas.zoho.in/v1.1/email"),
@@ -69,6 +70,8 @@ def send_transactional_email(
     highlight: str = "",
     notice: str = "",
     action: tuple[str, str] | None = None,
+    reply_to: str = "",
+    from_email: str = "",
 ) -> int:
     """Send a personalized, branded transactional email through Django."""
     safe_heading = escape(heading)
@@ -155,7 +158,8 @@ def send_transactional_email(
     email = EmailMultiAlternatives(
         subject=subject,
         body=plain_body,
-        from_email=settings.DEFAULT_FROM_EMAIL,
+        from_email=from_email or settings.DEFAULT_FROM_EMAIL,
+        reply_to=[reply_to] if reply_to else None,
         to=[recipient],
     )
     email.attach_alternative(html_body, "text/html")
@@ -185,19 +189,26 @@ def send_login_verification_code(
     )
 
 
-def send_application_update(*, application, status_label: str, reason: str = "") -> int:
-    from .models import Notification
-
-    candidate = application.candidate
+def application_update_message(application, status, status_label):
     messages = {
+        "APPLIED": f"We have received your application for {application.job.title}. The recruitment team will review it and share any next steps here.",
+        "ROUND_2_SHORTLISTED": f"You have been shortlisted for the next interview round for {application.job.title}. We will share the schedule when it is confirmed.",
         "ON_HOLD": "Your application is currently on hold while our hiring team completes its review.",
         "REJECTED": "Thank you for your interest. After careful review, we will not be moving forward with this application.",
         "SHORTLISTED": "Your application has been shortlisted. We'll send you the next steps when they are confirmed.",
         "OFFER_ISSUED": "Your offer is ready to review in the candidate portal. You'll also receive an email with the response deadline.",
     }
-    message = messages.get(application.current_status, f"The status of your application for {application.job.title} is now {status_label.lower()}.")
-    if reason:
-        message += f"\n\nRecruitment team note: {reason}"
+    return messages.get(status, f"The status of your application for {application.job.title} is now {status_label.lower()}.")
+
+
+def send_application_update(*, application, status_label: str, reason: str = "", message: str | None = None) -> int:
+    from .models import Notification
+
+    candidate = application.candidate
+    if message is None:
+        message = application_update_message(application, application.current_status, status_label)
+        if reason:
+            message += f"\n\nRecruitment team note: {reason}"
     notification = Notification.objects.create(
         candidate=candidate,
         application=application,
