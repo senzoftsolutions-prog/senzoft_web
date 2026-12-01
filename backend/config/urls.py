@@ -5,7 +5,7 @@ from django.http import JsonResponse
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from applications.storage import missing_storage_configuration
+from applications.storage import missing_storage_configuration, vercel_blob_configured
 
 from blog.views import AdminBlogViewSet
 from careers.views import AdminJobViewSet
@@ -32,7 +32,8 @@ router.register("consent-policies", AdminConsentPolicyViewSet, basename="admin-c
 
 
 def health(request):
-    missing_storage = missing_storage_configuration()
+    blob_configured = vercel_blob_configured()
+    missing_storage = [] if blob_configured else missing_storage_configuration()
     local_private_fallback = bool(missing_storage and settings.DEBUG)
     return JsonResponse({
         "success": True,
@@ -41,7 +42,7 @@ def health(request):
             "object_storage": {
                 "configured": not missing_storage,
                 "missing_environment_variables": missing_storage,
-                "mode": "local_private" if local_private_fallback else "neon_s3",
+                "mode": "vercel_blob" if blob_configured else "local_private" if local_private_fallback else "neon_s3",
             },
         },
     })

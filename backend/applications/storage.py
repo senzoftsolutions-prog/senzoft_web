@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import time
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
@@ -213,6 +214,106 @@ def storage_client():
     return NeonStorageClient()
 
 
+BLOB_PREFIX = "vercel-blob:"
+BLOB_API = "https://vercel.com/api/blob"
+
+
+def vercel_blob_configured():
+    return bool(os.getenv("BLOB_READ_WRITE_TOKEN", "").strip())
+
+
+def _blob_api(path, method="GET", payload=None):
+    token = os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
+    if not token:
+        raise StorageConfigurationError("Vercel Blob is not configured.")
+    request = Request(
+        f"{BLOB_API}{path}",
+        method=method,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "x-api-version": "13",
+        },
+        data=json.dumps(payload).encode() if payload is not None else None,
+    )
+    try:
+        with urlopen(request, timeout=15) as response:
+            raw = response.read()
+            return json.loads(raw) if raw else {}
+    except HTTPError as exc:
+        if exc.code == 404 and method == "GET":
+            raise FileNotFoundError("Vercel Blob could not find this file.") from exc
+        raise RuntimeError(f"Vercel Blob returned HTTP {exc.code}.") from exc
+
+
+def _signed_blob_url(pathname, operation, expires_in, content_type=None, maximum_size=None):
+    # Scope this Vercel Blob delegation to one generated pathname and one operation.
+    scope = {
+        "pathname": pathname,
+        "operations": [operation],
+        "validUntil": int(time.time() * 1000) + expires_in * 1000,
+    }
+    options = {}
+    if operation == "put":
+        scope.update(allowedContentTypes=[content_type], maximumSizeInBytes=maximum_size)
+        options = {
+            "vercel-blob-add-random-suffix": "false",
+            "vercel-blob-allow-overwrite": "false",
+        }
+    signed = _blob_api("/signed-token", "POST", scope)
+    canonical = {"pathname": pathname, "operation": operation, **options}
+    message = "\n".join(f"{key}={value}" for key, value in sorted(canonical.items()))
+    digest = hmac.new(signed["clientSigningToken"].encode(), message.encode(), hashlib.sha256).digest()
+    query = {
+        **options,
+        "vercel-blob-delegation": signed["delegationToken"],
+        "vercel-blob-signature": base64.urlsafe_b64encode(digest).decode().rstrip("="),
+    }
+    if operation == "put":
+        return f"{BLOB_API}/?{urlencode({'pathname': pathname, **query})}"
+    payload = signed["delegationToken"].split(".", 1)[0]
+    store_id = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["storeId"]
+    if not re.fullmatch(r"(?:store_)?[a-zA-Z0-9]+", store_id):
+        raise RuntimeError("Vercel returned an invalid Blob store identifier.")
+    host_id = store_id.removeprefix("store_").lower()
+    return f"https://{host_id}.private.blob.vercel-storage.com/{quote(pathname)}?{urlencode(query)}"
+
+
+def request_blob_upload(document):
+    pathname = document.storage_key
+    upload_url = _signed_blob_url(pathname, "put", 600, document.mime_type, document.file_size)
+    document.storage_key = f"{BLOB_PREFIX}{pathname}"
+    document.save(update_fields=("storage_key", "updated_at"))
+    return {
+        "document_id": document.public_id,
+        "upload_mode": "blob",
+        "upload_url": upload_url,
+        "upload_fields": {
+            "x-api-version": "13",
+            "x-vercel-blob-access": "private",
+            "x-content-type": document.mime_type,
+        },
+        "expires_in": 600,
+    }
+
+
+def document_size(key):
+    if is_local_key(key):
+        return local_file_size(key)
+    if key.startswith(BLOB_PREFIX):
+        return int(_blob_api(f"?{urlencode({'url': key.removeprefix(BLOB_PREFIX)})}")["size"])
+    return int(storage_client().head_object(Bucket=bucket_name(), Key=key).get("ContentLength", 0))
+
+
+def delete_document_file(key):
+    if is_local_key(key):
+        delete_local_file(key)
+    elif key.startswith(BLOB_PREFIX):
+        _blob_api("/delete", "POST", {"urls": [key.removeprefix(BLOB_PREFIX)]})
+    else:
+        storage_client().delete_object(Bucket=bucket_name(), Key=key)
+
+
 PREVIEW_TYPES = {"application/pdf", "image/jpeg", "image/png"}
 
 
@@ -245,6 +346,16 @@ def private_document_access(request, document):
             salt="private-resume-download",
         )
         url = request.build_absolute_uri(reverse("private-resume-download", kwargs={"token": token}))
+    elif document.storage_key.startswith(BLOB_PREFIX):
+        try:
+            document_size(document.storage_key)
+            url = _signed_blob_url(document.storage_key.removeprefix(BLOB_PREFIX), "get", 300)
+        except FileNotFoundError as exc:
+            raise ValidationError({"detail": missing_message}) from exc
+        except (StorageConfigurationError, RuntimeError, OSError, KeyError, ValueError) as exc:
+            logger.warning("Could not prepare Vercel Blob document %s", document.public_id)
+            raise PrivateDocumentStorageUnavailable() from exc
+        return {"download_url": url, "expires_in": 300, "file_name": filename, "download_mode": "blob"}
     else:
         try:
             client = storage_client()

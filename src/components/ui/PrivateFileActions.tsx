@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Download, Eye } from "lucide-react";
 
 export function PrivateFileActions({ load, buttonClass, mimeType, disabled = false }: {
-  load: (preview: boolean) => Promise<{ download_url: string }>;
+  load: (preview: boolean) => Promise<{ download_url: string; download_mode?: string; file_name?: string }>;
   buttonClass: string;
   mimeType?: string;
   disabled?: boolean;
@@ -25,8 +25,31 @@ export function PrivateFileActions({ load, buttonClass, mimeType, disabled = fal
     setBusy(true);
     try {
       const file = await load(preview);
-      if (tab) tab.location.replace(file.download_url);
-      else window.location.assign(file.download_url);
+      if (file.download_mode === "blob") {
+        const response = await fetch(file.download_url);
+        if (!response.ok) throw new Error("The stored file could not be opened. Please try again.");
+        const url = URL.createObjectURL(await response.blob());
+        if (tab) {
+          tab.location.replace(url);
+          const timer = window.setInterval(() => {
+            if (!tab.closed) return;
+            window.clearInterval(timer);
+            URL.revokeObjectURL(url);
+          }, 1000);
+        } else {
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = file.file_name || "Document";
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+      } else if (tab) {
+        tab.location.replace(file.download_url);
+      } else {
+        window.location.assign(file.download_url);
+      }
     } catch (reason) {
       tab?.close();
       setError(reason instanceof Error ? reason.message : "Unable to open this file.");

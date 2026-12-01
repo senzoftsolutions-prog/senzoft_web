@@ -55,7 +55,9 @@ python -c "from django.core.management.utils import get_random_secret_key; print
 
 ### Resume object storage
 
-Resume uploads cannot use a Vercel Function's temporary filesystem. Deploy the private `candidate-documents` bucket declared in `neon.ts`, then add its S3-compatible credentials:
+Candidate documents require persistent private storage. Connect a **Private Vercel Blob** store to the project and enable its server-side `BLOB_READ_WRITE_TOKEN` for Production. Redeploy and confirm that `/health/` reports `vercel_blob`. Uploads go directly from the browser to the store using a short-lived URL limited to one file.
+
+When the Blob token is unset, new uploads use the S3-compatible bucket. Existing S3 documents still use their original storage credentials. Configure the private `candidate-documents` bucket declared in `neon.ts` with:
 
 ```dotenv
 AWS_ACCESS_KEY_ID=<storage access key>
