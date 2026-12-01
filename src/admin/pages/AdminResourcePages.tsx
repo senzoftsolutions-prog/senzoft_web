@@ -295,6 +295,7 @@ export function AdminResourceListPage({
   const query = useDebouncedValue(search);
   const list = useAdminList<Row>(resource, {
     search: query,
+    compact: resource === "interviews" ? 1 : undefined,
     ordering: "-created_at",
     page,
   });

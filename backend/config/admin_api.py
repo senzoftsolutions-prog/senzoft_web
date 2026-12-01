@@ -13,7 +13,7 @@ from rest_framework.views import APIView
 from accounts.models import User
 from accounts.serializers import AdminUserSerializer, UserRoleSerializer, UserStatusSerializer
 from applications.models import Application, ApplicationAttachment, BackgroundVerification, Document, Interview, InterviewResponse, Joining, Offer
-from applications.serializers import ApplicationAdminSerializer, ApplicationAttachmentSerializer, BackgroundVerificationAdminSerializer, DocumentAdminSerializer, InterviewAdminSerializer, InterviewScheduleSerializer, JoiningAdminSerializer, OfferAdminSerializer, TransitionSerializer
+from applications.serializers import ApplicationAdminSerializer, ApplicationAttachmentSerializer, BackgroundVerificationAdminSerializer, DocumentAdminSerializer, InterviewAdminSerializer, InterviewAdminSummarySerializer, InterviewScheduleSerializer, JoiningAdminSerializer, OfferAdminSerializer, TransitionSerializer, with_application_details
 from applications.storage import private_document_access
 from django.conf import settings
 from audit.services import write_audit
@@ -86,7 +86,7 @@ class CandidateAdminViewSet(viewsets.ModelViewSet):
 
 
 class ApplicationAdminViewSet(ProtectedModelViewSet):
-    queryset = Application.objects.select_related("candidate", "job").prefetch_related("status_history").all().order_by("-applied_at")
+    queryset = with_application_details(Application.objects.order_by("-applied_at"))
     serializer_class = ApplicationAdminSerializer
     filterset_fields = ("current_status", "job__public_id", "candidate__public_id", "recruiter", "hiring_manager")
     search_fields = ("public_id", "candidate__name", "candidate__email", "job__title")
@@ -369,6 +369,12 @@ class InterviewAdminViewSet(ProtectedModelViewSet):
     search_fields = ("public_id", "application__candidate__name", "application__job__title")
     ordering_fields = ("scheduled_at", "created_at", "status")
 
+    def compact_list(self):
+        return self.action == "list" and self.request.query_params.get("compact") == "1"
+
+    def get_serializer_class(self):
+        return InterviewAdminSummarySerializer if self.compact_list() else super().get_serializer_class()
+
     @action(detail=True, methods=("post",), url_path="mark-no-show")
     def mark_no_show(self, request, public_id=None):
         interview = self.get_object()
@@ -382,6 +388,8 @@ class InterviewAdminViewSet(ProtectedModelViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        if self.compact_list():
+            queryset = queryset.prefetch_related(None).defer("result", "final_result", "notes")
         if self.request.user.role == User.Role.INTERVIEWER:
             queryset = queryset.filter(interviewer=self.request.user)
         elif self.request.user.role == User.Role.HIRING_MANAGER:
@@ -548,7 +556,7 @@ class DashboardView(APIView):
                 "pending_bgv": BackgroundVerification.objects.exclude(status__in=("COMPLETED", "FAILED")).count() if request.user.role in HR_ROLES else 0,
                 "offers": Offer.objects.count() if request.user.role in HR_ROLES else 0,
             },
-            "recent_applications": ApplicationAdminSerializer(applications.select_related("candidate", "job").order_by("-applied_at")[:5], many=True).data,
+            "recent_applications": ApplicationAdminSerializer(with_application_details(applications).order_by("-applied_at")[:5], many=True).data,
             "recent_jobs": JobAdminSerializer(Job.objects.annotate(applications_count=Count("applications")).order_by("-created_at")[:5], many=True).data if request.user.role != User.Role.INTERVIEWER else [],
             "upcoming_interviews": InterviewAdminSerializer(interviews.filter(scheduled_at__gte=timezone.now()).select_related("application__candidate", "application__job", "interviewer").order_by("scheduled_at")[:5], many=True).data,
             "status_distribution": status_distribution,

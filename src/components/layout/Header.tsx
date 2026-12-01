@@ -4,7 +4,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import { contentRepository } from "../../content/repository";
 import { featuredServices, technologyAreas } from "../../content/presentation";
 
-const logo = "/media/senzoftweblogo-transparent.png";
+const logo = "/media/senzoftweblogo-transparent.webp";
 
 const MENU_TIMING = { open: 80, close: 190 } as const;
 type MenuKey = "services" | "industries" | "technology";

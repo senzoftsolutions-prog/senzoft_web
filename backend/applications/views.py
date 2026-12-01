@@ -14,7 +14,7 @@ from rest_framework.views import APIView
 
 from core.permissions import IsCandidate
 from .models import Application, BackgroundVerification, Document, Interview, Joining, Offer
-from .serializers import ApplicationSerializer, BackgroundVerificationSerializer, DocumentSerializer, InterviewSerializer, JoiningSerializer, OfferSerializer
+from .serializers import ApplicationSerializer, BackgroundVerificationSerializer, DocumentSerializer, InterviewSerializer, JoiningSerializer, OfferSerializer, with_application_details
 from .storage import StorageConfigurationError, bucket_name, delete_document_file, document_size, is_local_key, local_storage_path, missing_storage_configuration, private_document_access, private_document_filename, PrivateDocumentStorageUnavailable, PREVIEW_TYPES, request_blob_upload, save_local_file, storage_client, vercel_blob_configured
 from notifications.email import send_application_submitted, send_application_update
 from audit.services import write_audit
@@ -43,7 +43,7 @@ class ApplicationDetailView(generics.RetrieveAPIView):
     permission_classes = [IsCandidate]
 
     def get_queryset(self):
-        queryset = Application.objects.select_related("candidate", "job").prefetch_related("status_history")
+        queryset = with_application_details(Application.objects.all(), candidate_visible=True)
         return queryset.filter(candidate__user=self.request.user)
 
 
@@ -51,7 +51,10 @@ class CandidateApplicationListView(generics.ListAPIView):
     serializer_class = ApplicationSerializer
     permission_classes = [IsCandidate]
     def get_queryset(self):
-        return Application.objects.filter(candidate__user=self.request.user).select_related("job", "candidate").prefetch_related("interviews").order_by("-applied_at")
+        return with_application_details(
+            Application.objects.filter(candidate__user=self.request.user).order_by("-applied_at"),
+            candidate_visible=True,
+        )
 
 
 class CandidateResumeUploadRequestView(APIView):

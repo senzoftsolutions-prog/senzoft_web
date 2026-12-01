@@ -1,8 +1,9 @@
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 from unittest.mock import MagicMock, patch
@@ -251,6 +252,47 @@ class RecruitmentFoundationTests(TestCase):
         item = client.get("/api/v1/candidates/me/applications/").data["results"][0]
         self.assertEqual(item["latest_interview"]["id"], interview.public_id)
         self.assertEqual(item["latest_interview"]["status"], Interview.Status.SCHEDULED)
+
+    def test_application_list_query_count_is_constant(self):
+        def add_application(job):
+            application = Application.objects.create(candidate=self.candidate, job=job)
+            application.transition_to(Application.Status.TALENT_REVIEW, self.recruiter)
+            Interview.objects.create(application=application, interview_type=Interview.Type.HR)
+
+        client = APIClient()
+        client.force_authenticate(self.candidate_user)
+        url = "/api/v1/candidates/me/applications/"
+        add_application(self.job)
+        with CaptureQueriesContext(connection) as single:
+            self.assertEqual(client.get(url).data["count"], 1)
+
+        for index in range(5):
+            job = Job.objects.create(
+                title=f"Engineer {index}", slug=f"engineer-{index}",
+                created_by=self.recruiter, updated_by=self.recruiter,
+            )
+            add_application(job)
+        with self.assertNumQueries(len(single)):
+            results = client.get(url).data["results"]
+            self.assertEqual(len(results), 6)
+            for item in results:
+                self.assertEqual(item["interviews"][0]["job_title"], item["job_title"])
+                self.assertEqual(item["status_history"][0]["changed_by"], self.recruiter.username)
+
+    def test_compact_admin_interviews_preserve_full_detail(self):
+        application = Application.objects.create(candidate=self.candidate, job=self.job)
+        interview = Interview.objects.create(application=application, interview_type=Interview.Type.HR)
+        client = APIClient()
+        client.force_authenticate(self.superadmin)
+        url = "/api/v1/admin/interviews/"
+        response = client.get(url, {"compact": "1"})
+        self.assertEqual(response.status_code, 200)
+        item = response.data["results"][0]
+        self.assertEqual(item["id"], interview.public_id)
+        self.assertNotIn("questions", item)
+        detail = client.get(f"{url}{interview.public_id}/", {"compact": "1"})
+        self.assertEqual(detail.status_code, 200)
+        self.assertIn("questions", detail.data)
 
     @patch("applications.views.storage_client")
     def test_bgv_documents_are_hidden_until_requested_and_can_be_uploaded(self, storage_client):
