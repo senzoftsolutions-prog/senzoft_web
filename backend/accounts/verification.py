@@ -7,7 +7,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-from rest_framework.exceptions import APIException, AuthenticationFailed, Throttled, ValidationError
+from rest_framework.exceptions import APIException, Throttled, ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from notifications.email import send_login_verification_code
@@ -83,32 +83,34 @@ def tokens_for(user: User) -> dict:
     return {"refresh": str(refresh), "access": str(refresh.access_token)}
 
 
-@transaction.atomic
 def verify_login_challenge(*, challenge_id, code: str) -> tuple[User, dict]:
-    try:
-        challenge = LoginVerification.objects.select_for_update().select_related("user").get(id=challenge_id)
-    except (LoginVerification.DoesNotExist, ValueError):
-        raise ValidationError({"challenge_id": "Invalid verification request."})
+    with transaction.atomic():
+        try:
+            challenge = LoginVerification.objects.select_for_update().select_related("user").get(id=challenge_id)
+        except (LoginVerification.DoesNotExist, ValueError):
+            raise ValidationError({"challenge_id": "Invalid verification request."})
 
-    now = timezone.now()
-    if challenge.consumed_at:
-        raise ValidationError({"code": "This verification code has already been used."})
-    if challenge.expires_at <= now:
-        raise ValidationError({"code": "This verification code has expired. Request a new code."})
-    if challenge.attempts >= MAX_ATTEMPTS:
-        raise AuthenticationFailed("Too many incorrect attempts. Request a new code.")
+        now = timezone.now()
+        if challenge.consumed_at:
+            raise ValidationError({"code": "This verification code has already been used."})
+        if challenge.expires_at <= now:
+            raise ValidationError({"code": "This verification code has expired. Request a new code."})
+        if challenge.attempts >= MAX_ATTEMPTS:
+            raise ValidationError({"code": "Too many incorrect attempts. Request a new code."})
 
-    challenge.attempts += 1
-    if not hmac.compare_digest(challenge.code_digest, _digest(challenge.id, code)):
+        challenge.attempts += 1
+        if hmac.compare_digest(challenge.code_digest, _digest(challenge.id, code)):
+            user = challenge.user
+            if not user.is_active:
+                raise ValidationError({"code": "This account is inactive."})
+            challenge.consumed_at = now
+            challenge.save(update_fields=("attempts", "consumed_at"))
+            if not user.is_email_verified:
+                user.is_email_verified = True
+                user.save(update_fields=("is_email_verified",))
+            return user, tokens_for(user)
+
         challenge.save(update_fields=("attempts",))
-        raise AuthenticationFailed("The verification code is incorrect.")
 
-    challenge.consumed_at = now
-    challenge.save(update_fields=("attempts", "consumed_at"))
-    user = challenge.user
-    if not user.is_active:
-        raise AuthenticationFailed("This account is inactive.")
-    if not user.is_email_verified:
-        user.is_email_verified = True
-        user.save(update_fields=("is_email_verified",))
-    return user, tokens_for(user)
+    # Report the error after committing the attempt so the retry limit survives.
+    raise ValidationError({"code": "The verification code is incorrect."})
