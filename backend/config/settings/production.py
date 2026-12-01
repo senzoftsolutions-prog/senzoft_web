@@ -1,6 +1,13 @@
 from .base import *  # noqa: F403
 
 DEBUG = False
+# The Vercel contact API and Django share the ZeptoMail send key.
+# Prefer HTTPS for ZeptoMail in production when that credential is configured.
+use_zeptomail = EMAIL_PROVIDER in {"", "console", "zeptomail"} or (  # noqa: F405
+    EMAIL_PROVIDER == "smtp" and EMAIL_HOST.lower().startswith("smtp.zeptomail.")  # noqa: F405
+)
+if ZEPTOMAIL_API_KEY.strip() and use_zeptomail:  # noqa: F405
+    EMAIL_PROVIDER = "zeptomail_api"
 ALLOWED_HOSTS = sorted(set(ALLOWED_HOSTS) | {  # noqa: F405
     "senzoft.com",
     "www.senzoft.com",

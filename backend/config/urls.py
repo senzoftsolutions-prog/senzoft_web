@@ -6,6 +6,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from applications.storage import missing_storage_configuration, vercel_blob_configured
+from notifications.email import transactional_email_health
 
 from blog.views import AdminBlogViewSet
 from careers.views import AdminContactEnquiryViewSet, AdminJobViewSet
@@ -40,6 +41,7 @@ def health(request):
         "success": True,
         "data": {
             "status": "ok" if not missing_storage or local_private_fallback else "degraded",
+            "transactional_email": transactional_email_health(),
             "object_storage": {
                 "configured": not missing_storage,
                 "missing_environment_variables": missing_storage,

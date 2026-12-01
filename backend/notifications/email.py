@@ -23,6 +23,14 @@ def _email_datetime(value):
     return f"{local:%d %b %Y at %I:%M %p %Z} (UTC{local:%z})"
 
 
+def transactional_email_health():
+    if settings.EMAIL_PROVIDER == "zeptomail_api":
+        return {"configured": bool(settings.ZEPTOMAIL_API_KEY.strip()), "mode": "zeptomail_api"}
+    if settings.EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend":
+        return {"configured": bool(settings.EMAIL_HOST.strip() and settings.EMAIL_HOST_PASSWORD.strip()), "mode": "smtp"}
+    return {"configured": False, "mode": "disabled"}
+
+
 def _send_with_zeptomail_api(email: EmailMultiAlternatives) -> int:
     api_key = getattr(settings, "ZEPTOMAIL_API_KEY", "").strip()
     if not api_key:
