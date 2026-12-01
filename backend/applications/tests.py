@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError
 from django.test import TestCase
@@ -7,6 +8,7 @@ from rest_framework.test import APIClient
 from unittest.mock import MagicMock, patch
 from datetime import datetime, timedelta
 from pathlib import Path
+from io import StringIO
 from urllib.parse import urlsplit
 import tempfile
 
@@ -377,6 +379,38 @@ class RecruitmentFoundationTests(TestCase):
             self.assertEqual(missing.status_code, 400)
             self.assertEqual(missing.data["error"]["message"], "The stored file is unavailable. Please upload it again.")
             self.assertNotIn("download_url", missing.data)
+
+    def test_local_file_recovery_keeps_the_application_document_reference(self):
+        document = self.add_uploaded_resume()
+        document.storage_key = "local:candidates/test/resume.pdf"
+        document.file_size = 12
+        document.save(update_fields=["storage_key", "file_size"])
+        application = Application.objects.create(
+            candidate=self.candidate, job=self.job, resume_version={"document_id": document.public_id},
+        )
+        with tempfile.TemporaryDirectory() as upload_root, self.settings(PRIVATE_UPLOAD_ROOT=Path(upload_root)):
+            local_file = Path(upload_root) / "candidates" / "test" / "resume.pdf"
+            local_file.parent.mkdir(parents=True)
+            local_file.write_bytes(b"resume bytes")
+
+            output = StringIO()
+            call_command("recover_local_documents", stdout=output)
+            self.assertIn("'recoverable': 1", output.getvalue())
+            document.refresh_from_db()
+            self.assertTrue(document.storage_key.startswith("local:"))
+
+            with patch("applications.management.commands.recover_local_documents.check_blob_recovery_access"), patch(
+                "applications.management.commands.recover_local_documents.restore_local_document_to_blob",
+                return_value="vercel-blob:candidates/test/resume.pdf",
+            ) as restore:
+                call_command("recover_local_documents", "--apply", stdout=output)
+                restore.assert_called_once_with("local:candidates/test/resume.pdf", "application/pdf", b"resume bytes")
+
+            document.refresh_from_db()
+            application.refresh_from_db()
+            self.assertEqual(document.storage_key, "vercel-blob:candidates/test/resume.pdf")
+            self.assertEqual(application.resume_version["document_id"], document.public_id)
+            self.assertTrue(local_file.is_file())
 
     @patch("applications.storage.storage_client")
     def test_admin_document_download_uses_candidate_name_and_document_label(self, storage):

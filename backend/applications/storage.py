@@ -222,6 +222,19 @@ def vercel_blob_configured():
     return bool(os.getenv("BLOB_READ_WRITE_TOKEN", "").strip())
 
 
+class BlobHTTPError(RuntimeError):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"Vercel Blob returned HTTP {status}.")
+
+
+def check_blob_recovery_access():
+    token = os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
+    if not re.fullmatch(r"vercel_blob_rw_[A-Za-z0-9]+_[A-Za-z0-9_-]+", token):
+        raise StorageConfigurationError("Enter the actual Vercel Blob read-write token, beginning with vercel_blob_rw_.")
+    _signed_blob_url("recovery/preflight.pdf", "put", 60, "application/pdf", 1)
+
+
 def _blob_api(path, method="GET", payload=None):
     token = os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
     if not token:
@@ -243,7 +256,7 @@ def _blob_api(path, method="GET", payload=None):
     except HTTPError as exc:
         if exc.code == 404 and method == "GET":
             raise FileNotFoundError("Vercel Blob could not find this file.") from exc
-        raise RuntimeError(f"Vercel Blob returned HTTP {exc.code}.") from exc
+        raise BlobHTTPError(exc.code) from exc
 
 
 def _signed_blob_url(pathname, operation, expires_in, content_type=None, maximum_size=None):
@@ -279,6 +292,36 @@ def _signed_blob_url(pathname, operation, expires_in, content_type=None, maximum
     return f"https://{host_id}.private.blob.vercel-storage.com/{quote(pathname)}?{urlencode(query)}"
 
 
+def blob_upload_headers(content_type):
+    return {
+        "x-api-version": "13",
+        "x-vercel-blob-access": "private",
+        "x-content-type": content_type,
+    }
+
+
+def restore_local_document_to_blob(key, content_type, data):
+    pathname = key.removeprefix("local:")
+    blob_key = f"{BLOB_PREFIX}{pathname}"
+    try:
+        document_size(blob_key)
+    except FileNotFoundError:
+        upload_url = _signed_blob_url(pathname, "put", 600, content_type, len(data))
+        request = Request(upload_url, method="PUT", data=data, headers={
+            **blob_upload_headers(content_type),
+            "Content-Type": content_type,
+        })
+        with urlopen(request, timeout=30):
+            pass
+
+    read_url = _signed_blob_url(pathname, "get", 300)
+    with urlopen(read_url, timeout=30) as response:
+        recovered = response.read(len(data) + 1)
+    if recovered != data:
+        raise RuntimeError("The recovered private file does not match the original.")
+    return blob_key
+
+
 def request_blob_upload(document):
     pathname = document.storage_key
     upload_url = _signed_blob_url(pathname, "put", 600, document.mime_type, document.file_size)
@@ -288,11 +331,7 @@ def request_blob_upload(document):
         "document_id": document.public_id,
         "upload_mode": "blob",
         "upload_url": upload_url,
-        "upload_fields": {
-            "x-api-version": "13",
-            "x-vercel-blob-access": "private",
-            "x-content-type": document.mime_type,
-        },
+        "upload_fields": blob_upload_headers(document.mime_type),
         "expires_in": 600,
     }
 
