@@ -10,6 +10,7 @@ import {
   breadcrumbSchema,
   buildBreadcrumbs,
   canonicalPath,
+  homePageSchemas,
   isNoIndexPath,
 } from "./seo";
 
@@ -31,8 +32,25 @@ describe("SEO route helpers", () => {
       "/interviews/123",
       "/documents/123",
       "/admin/jobs",
+      "/candidate/login",
     ].forEach((route) => expect(isNoIndexPath(route), route).toBe(true));
     expect(isNoIndexPath("/careers/openings")).toBe(false);
+  });
+
+  it("connects the website to the legal business and official profiles", () => {
+    const [organization, site] = homePageSchemas();
+    expect(organization).toMatchObject({
+      "@type": "Organization",
+      legalName: "Senzoft Software Solutions Private Limited",
+      address: { addressLocality: "Chennai", postalCode: "600044" },
+      email: "info@senzoft.com",
+      telephone: "+919047211722",
+      sameAs: [
+        "https://www.linkedin.com/company/senzoft-software-solutions/",
+        "https://share.google/w2nKYNQzV26tFU6xL",
+      ],
+    });
+    expect(site).toMatchObject({ "@type": "WebSite", publisher: { "@id": organization["@id"] } });
   });
 
   it("builds labelled breadcrumb structured data", () => {

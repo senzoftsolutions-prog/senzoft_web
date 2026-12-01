@@ -7,10 +7,19 @@
       "excludeFiles": "{public/**,src/**,dist/**,tests/**,docs/**,.agents/**,node_modules/**,coverage/**,playwright-report/**,test-results/**,backend/**/tests.py,backend/**/__pycache__/**,backend/db.sqlite3,backend/media/**,backend/private_uploads/**}"
     }
   },
+  "headers": [
+    { "source": "/candidate/:path*", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
+    { "source": "/admin/:path*", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
+    { "source": "/careers/apply/:path*", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
+    { "source": "/search", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }] }
+  ],
   "rewrites": [
     { "source": "/api/v1/(.*)", "destination": "/api/index.py" },
     { "source": "/health/", "destination": "/api/index.py" },
     { "source": "/django-admin/(.*)", "destination": "/api/index.py" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/about", "destination": "/about.html" },
+    { "source": "/contact", "destination": "/contact.html" },
+    { "source": "/", "destination": "/index.html" },
+    { "source": "/(.*)", "destination": "/spa.html" }
   ]
 }

@@ -1,9 +1,55 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { absoluteUrl, BRAND_PAGE_METADATA, HOME_DESCRIPTION, HOME_TITLE, homePageSchemas } from './src/seo/seo'
 
 export default defineConfig({
-	plugins: [react(), tailwindcss()],
+	plugins: [
+		react(),
+		tailwindcss(),
+		{
+			name: 'senzoft-home-metadata',
+			transformIndexHtml(html) {
+				return {
+					html: html.replaceAll('__SENZOFT_HOME_TITLE__', HOME_TITLE)
+						.replaceAll('__SENZOFT_HOME_DESCRIPTION__', HOME_DESCRIPTION),
+					tags: homePageSchemas().map((schema) => ({
+						tag: 'script',
+						attrs: { type: 'application/ld+json', 'data-seo-jsonld': 'true' },
+						children: JSON.stringify(schema).replace(/</g, '\\u003c'),
+						injectTo: 'head' as const,
+					})),
+				}
+			},
+			generateBundle: {
+				order: 'post',
+				handler(_options, bundle) {
+					const shell = bundle['index.html']
+					if (shell?.type !== 'asset' || typeof shell.source !== 'string') return
+
+					const pageShell = shell.source.replace(
+						/<script type="application\/ld\+json" data-seo-jsonld="true">[^<]*<\/script>\s*/g,
+						'',
+					)
+					this.emitFile({
+						type: 'asset',
+						fileName: 'spa.html',
+						source: pageShell.replace(/<(?:meta property="og:url" content|link rel="canonical" href)="[^"]+"\s*\/?>\s*/g, ''),
+					})
+
+					for (const [path, metadata] of Object.entries(BRAND_PAGE_METADATA)) {
+						const source = pageShell
+							.replaceAll(`content="${HOME_TITLE}"`, `content="${metadata.title}"`)
+							.replace(`<title>${HOME_TITLE}</title>`, `<title>${metadata.title}</title>`)
+							.replaceAll(`content="${HOME_DESCRIPTION}"`, `content="${metadata.description}"`)
+							.replace(/(<(?:meta property="og:url" content|link rel="canonical" href)=")[^"]+"/g,
+								(_match, prefix: string) => `${prefix}${absoluteUrl(path)}"`)
+						this.emitFile({ type: 'asset', fileName: `${path}.html`, source })
+					}
+				},
+			},
+		},
+	],
 	build: {
 		rollupOptions: {
 			output: {
