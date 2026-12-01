@@ -27,24 +27,47 @@ export const tokenStore = {
   },
 };
 
-async function refreshAccessToken() {
+export const SESSION_EXPIRED_EVENT = "senzoft-session-expired";
+
+let refreshInFlight: { token: string; result: Promise<string | null> } | null = null;
+
+function expireSession() {
+  tokenStore.clear();
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+}
+
+function refreshAccessToken() {
   const refresh = tokenStore.refresh();
-  if (!refresh) return null;
-  const response = await fetch(`${API_BASE_URL}/auth/refresh/`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ refresh }),
+  if (!refresh) return Promise.resolve(null);
+  if (refreshInFlight?.token === refresh) return refreshInFlight.result;
+
+  const result = (async () => {
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE_URL}/auth/refresh/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ refresh }),
+      });
+    } catch {
+      throw new Error("Your session could not be refreshed. Please try again.");
+    }
+
+    if (tokenStore.refresh() !== refresh) return tokenStore.access();
+    if ([400, 401, 403].includes(response.status)) return null;
+    if (!response.ok) throw new Error("Your session could not be refreshed. Please try again.");
+
+    const payload = (await response.json()) as { access?: string; refresh?: string };
+    if (tokenStore.refresh() !== refresh) return tokenStore.access();
+    if (!payload.access) throw new Error("Your session could not be refreshed. Please try again.");
+    tokenStore.set(payload.access, payload.refresh);
+    return payload.access;
+  })().finally(() => {
+    if (refreshInFlight?.result === result) refreshInFlight = null;
   });
-  if (!response.ok) {
-    tokenStore.clear();
-    return null;
-  }
-  const payload = (await response.json()) as {
-    access: string;
-    refresh?: string;
-  };
-  tokenStore.set(payload.access, payload.refresh);
-  return payload.access;
+
+  refreshInFlight = { token: refresh, result };
+  return result;
 }
 
 export async function apiRequest<T>(
@@ -57,32 +80,55 @@ export async function apiRequest<T>(
   headers.set("Accept", "application/json");
   if (init.body && !(init.body instanceof FormData))
     headers.set("Content-Type", "application/json");
-  const access = token === undefined ? tokenStore.access() : token;
-  if (access) headers.set("Authorization", `Bearer ${access}`);
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE_URL}/${path.replace(/^\//, "")}`, {
-      ...init,
-      headers,
-    });
-  } catch (reason) {
-    if (canRetry) {
-      await new Promise((resolve) => window.setTimeout(resolve, 1500));
-      return apiRequest<T>(path, init, token, false);
+  const managesSession = token === undefined || (token !== null && token === tokenStore.access());
+  let access = token === undefined ? tokenStore.access() : token;
+  const storedRefresh = tokenStore.refresh();
+  if (token === undefined && !access && storedRefresh) {
+    access = await refreshAccessToken();
+    if (!access) {
+      if (tokenStore.refresh() === storedRefresh) expireSession();
+      throw new Error("Your session expired. Please sign in again.");
     }
-    throw new Error(
-      reason instanceof Error && reason.message !== "Failed to fetch"
-        ? reason.message
-        : "The sign-in service could not be reached. Please try again.",
-    );
   }
-  if ([502, 504].includes(response.status) && canRetry) {
+
+  const send = (accessToken: string | null) => {
+    if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+    return fetch(`${API_BASE_URL}/${path.replace(/^\//, "")}`, { ...init, headers }).catch((reason: unknown) => {
+      throw new Error(
+        reason instanceof Error && reason.message !== "Failed to fetch"
+          ? reason.message
+          : "The sign-in service could not be reached. Please try again.",
+      );
+    });
+  };
+
+  let response: Response;
+  let retriedTransport = false;
+  try {
+    response = await send(access);
+  } catch (reason) {
+    if (!canRetry) throw reason;
+    retriedTransport = true;
+    await new Promise((resolve) => window.setTimeout(resolve, 1500));
+    response = await send(access);
+  }
+  if ([502, 504].includes(response.status) && canRetry && !retriedTransport) {
     await new Promise((resolve) => window.setTimeout(resolve, 1200));
-    return apiRequest<T>(path, init, token, false);
+    response = await send(access);
   }
-  if (response.status === 401 && canRetry && access) {
-    const refreshed = await refreshAccessToken();
-    if (refreshed) return apiRequest<T>(path, init, refreshed, false);
+  if (response.status === 401 && managesSession) {
+    const latest = tokenStore.access();
+    if (canRetry && (access || tokenStore.refresh()) && (latest || tokenStore.refresh())) {
+      const refreshed = latest && latest !== access ? latest : await refreshAccessToken();
+      if (refreshed) {
+        access = refreshed;
+        response = await send(refreshed);
+      }
+    }
+    if (response.status === 401 && tokenStore.access() === access) {
+      expireSession();
+      throw new Error("Your session expired. Please sign in again.");
+    }
   }
   const payload = await response.json().catch(() => null);
   if (!response.ok) {

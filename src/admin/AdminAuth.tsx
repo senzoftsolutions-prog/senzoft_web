@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { getCurrentUser, signIn, signOut, verifyLoginCode, type AuthChallenge, type CurrentUser } from "../services/api/auth";
-import { tokenStore } from "../services/api/client";
+import { SESSION_EXPIRED_EVENT, tokenStore } from "../services/api/client";
 
 type AuthContextValue = {
   user: CurrentUser | null;
@@ -16,11 +16,17 @@ const adminRoles = new Set(["SUPER_ADMIN"]);
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    const onExpired = () => { setUser(null); setLoading(false); };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
+
 
   useEffect(() => {
     let active = true;
     async function restore() {
-      if (!tokenStore.access()) {
+      if (!tokenStore.access() && !tokenStore.refresh()) {
         setLoading(false);
         return;
       }
