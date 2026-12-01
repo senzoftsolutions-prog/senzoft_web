@@ -34,6 +34,41 @@ class AdminAuthenticationTests(TestCase):
         self.candidate.refresh_from_db()
         self.assertTrue(self.candidate.is_email_verified)
 
+    @patch("accounts.verification.send_login_verification_code")
+    @patch("accounts.verification.secrets.randbelow", return_value=24680)
+    def test_candidate_can_verify_leading_zero_code_with_stale_session(self, _random, _send_email):
+        self.candidate.is_email_verified = True
+        self.candidate.save(update_fields=["is_email_verified"])
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION="Bearer stale-session")
+        challenge = client.post(
+            "/api/v1/auth/request-code/", {"email": self.candidate.email, "portal": "candidate"}, format="json",
+        )
+        self.assertEqual(challenge.status_code, 200)
+        payload = {"challenge_id": challenge.data["challenge_id"], "code": "024680"}
+        verified = client.post("/api/v1/auth/verify-code/", payload, format="json")
+        self.assertEqual(verified.status_code, 200)
+        self.assertIn("access", verified.data)
+        self.assertEqual(client.post("/api/v1/auth/verify-code/", payload, format="json").status_code, 400)
+        self.assertEqual(client.get("/api/v1/auth/me/").status_code, 401)
+
+    @patch("accounts.verification.send_login_verification_code")
+    @patch("accounts.verification.secrets.randbelow", return_value=123456)
+    def test_incorrect_codes_show_specific_error_and_consume_attempts(self, _random, _send_email):
+        client = APIClient()
+        login = client.post(
+            "/api/v1/auth/login/", {"username": self.candidate.username, "password": "safe-test-password"}, format="json",
+        )
+        payload = {"challenge_id": login.data["challenge_id"], "code": "111111"}
+        for _ in range(5):
+            rejected = client.post("/api/v1/auth/verify-code/", payload, format="json")
+            self.assertEqual(rejected.status_code, 400)
+            self.assertEqual(rejected.data["error"]["message"], "The verification code is incorrect.")
+        self.assertEqual(LoginVerification.objects.get(pk=payload["challenge_id"]).attempts, 5)
+        rejected = client.post("/api/v1/auth/verify-code/", {**payload, "code": "123456"}, format="json")
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(rejected.data["error"]["message"], "Too many incorrect attempts. Request a new code.")
+
     @patch("accounts.views.issue_login_challenge")
     def test_verified_non_superuser_can_request_passwordless_code(self, issue_challenge):
         self.candidate.is_email_verified = True

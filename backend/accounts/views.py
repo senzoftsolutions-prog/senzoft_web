@@ -11,6 +11,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
     throttle_scope = "auth"
 
@@ -32,6 +33,7 @@ class AdminTokenObtainPairView(TokenObtainPairView):
 
 
 class VerifyLoginCodeView(APIView):
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
     throttle_scope = "auth"
 
@@ -45,6 +47,7 @@ class VerifyLoginCodeView(APIView):
 class RequestLoginCodeView(APIView):
     """Passwordless sign-in for previously verified, non-superuser accounts."""
 
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
     throttle_scope = "auth"
 
@@ -68,6 +71,7 @@ class RequestLoginCodeView(APIView):
 
 
 class ResendLoginCodeView(APIView):
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
     throttle_scope = "auth"
 

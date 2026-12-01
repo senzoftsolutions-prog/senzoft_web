@@ -50,14 +50,14 @@ async function refreshAccessToken() {
 export async function apiRequest<T>(
   path: string,
   init: RequestInit = {},
-  token?: string,
+  token?: string | null,
   canRetry = true,
 ): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body && !(init.body instanceof FormData))
     headers.set("Content-Type", "application/json");
-  const access = token ?? tokenStore.access();
+  const access = token === undefined ? tokenStore.access() : token;
   if (access) headers.set("Authorization", `Bearer ${access}`);
   let response: Response;
   try {
