@@ -299,6 +299,7 @@ class Offer(TimeStampedModel):
     declined_at = models.DateTimeField(null=True, blank=True)
     joining_date = models.DateField(null=True, blank=True)
     offer_details = models.TextField(blank=True)
+    letter_terms = models.JSONField(default=dict, blank=True, editable=False)
     signed_name = models.CharField(max_length=160, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="offers_created")
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="offers_updated")

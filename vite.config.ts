@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -5,11 +6,21 @@ import { absoluteUrl, BRAND_PAGE_METADATA, HOME_DESCRIPTION, HOME_TITLE, homePag
 
 export default defineConfig({
 	plugins: [
+        {
+            name: 'senzoft-offer-entry',
+            configureServer(server) {
+                server.middlewares.use((request, _response, next) => {
+                    if (/^\/offer-app(?:\/|\?|$)/.test(request.url ?? '')) request.url = '/offer-app.html'
+                    next()
+                })
+            },
+        },
 		react(),
 		tailwindcss(),
 		{
 			name: 'senzoft-home-metadata',
-			transformIndexHtml(html) {
+			transformIndexHtml(html, context) {
+				if (context.path === '/offer-app.html') return html
 				return {
 					html: html.replaceAll('__SENZOFT_HOME_TITLE__', HOME_TITLE)
 						.replaceAll('__SENZOFT_HOME_DESCRIPTION__', HOME_DESCRIPTION),
@@ -31,10 +42,11 @@ export default defineConfig({
 						/<script type="application\/ld\+json" data-seo-jsonld="true">[^<]*<\/script>\s*/g,
 						'',
 					)
+					const spaShell = pageShell.replace(/<(?:meta property="og:url" content|link rel="canonical" href)="[^"]+"\s*\/?>\s*/g, '')
 					this.emitFile({
 						type: 'asset',
 						fileName: 'spa.html',
-						source: pageShell.replace(/<(?:meta property="og:url" content|link rel="canonical" href)="[^"]+"\s*\/?>\s*/g, ''),
+						source: spaShell,
 					})
 
 					for (const [path, metadata] of Object.entries(BRAND_PAGE_METADATA)) {
@@ -52,6 +64,7 @@ export default defineConfig({
 	],
 	build: {
 		rollupOptions: {
+			input: { main: resolve('index.html'), offers: resolve('offer-app.html') },
 			output: {
 				manualChunks(id) {
 					if (!id.includes('node_modules')) return

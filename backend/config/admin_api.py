@@ -15,6 +15,7 @@ from accounts.serializers import AdminUserSerializer, UserRoleSerializer, UserSt
 from applications.models import Application, ApplicationAttachment, BackgroundVerification, Document, Interview, InterviewResponse, Joining, Offer
 from applications.serializers import ApplicationAdminSerializer, ApplicationAttachmentSerializer, BackgroundVerificationAdminSerializer, DocumentAdminSerializer, InterviewAdminSerializer, InterviewAdminSummarySerializer, InterviewScheduleSerializer, JoiningAdminSerializer, OfferAdminSerializer, TransitionSerializer, with_application_details
 from applications.storage import private_document_access
+from applications.offer_terms import OfferTermsSerializer, build_offer
 from django.conf import settings
 from audit.services import write_audit
 from audit.models import AuditLog
@@ -289,36 +290,64 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         )
         return Response(access)
 
-    @action(detail=True, methods=("post",), url_path="issue-offer")
-    def issue_offer(self, request, public_id=None):
-        application = self.get_object()
+    def validate_offer_documents(self, application):
         if Offer.objects.filter(application=application).exists():
             raise serializers.ValidationError({"offer": "An offer already exists for this application."})
         application_documents = Document.objects.filter(application=application)
         if not application_documents.exists() or application_documents.exclude(upload_status=Document.UploadStatus.REVIEWED).exists():
             raise serializers.ValidationError({"documents": "Review all uploaded application documents before issuing an offer."})
+
+    @action(detail=True, methods=("post",), url_path="preview-offer")
+    def preview_offer(self, request, public_id=None):
+        application = self.get_object()
+        self.validate_offer_documents(application)
+        serializer = OfferTermsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        letter, _ = build_offer(serializer.validated_data)
+        return Response(letter)
+
+    @action(detail=True, methods=("post",), url_path="issue-offer")
+    def issue_offer(self, request, public_id=None):
+        with transaction.atomic():
+            application = Application.objects.select_for_update().get(pk=self.get_object().pk)
+            offer = self.create_issued_offer(application, request)
+        try:
+            delivered = bool(send_offer_notice(offer=offer))
+        except Exception:
+            delivered = False
+        return Response({**OfferAdminSerializer(offer).data, "email_sent": delivered}, status=201)
+
+    def create_issued_offer(self, application, request):
+        self.validate_offer_documents(application)
         details = str(request.data.get("offer_details", "")).strip()
+        letter = {}
+        joining_date = None
+        issued_at = timezone.now()
+        expires_at = issued_at + timedelta(days=15)
+        if "letter_terms" in request.data:
+            serializer = OfferTermsSerializer(data=request.data["letter_terms"])
+            serializer.is_valid(raise_exception=True)
+            letter, expires_at = build_offer(serializer.validated_data, issued_at)
+            joining_date = serializer.validated_data["joining_date"]
+            details = "Your employment offer is available in your candidate portal. Sign in to review the letter, compensation and annexures."
         if not details:
             raise serializers.ValidationError({"offer_details": "Add the offer details before issuing."})
-        issued_at = timezone.now()
         offer = Offer.objects.create(
             candidate=application.candidate,
             application=application,
             status=Offer.Status.ISSUED,
             issued_at=issued_at,
-            expires_at=issued_at + timedelta(days=15),
+            expires_at=expires_at,
+            joining_date=joining_date,
             offer_details=details,
+            letter_terms=letter,
             created_by=request.user,
             updated_by=request.user,
         )
         if application.current_status != Application.Status.OFFER_ISSUED and Application.Status.OFFER_ISSUED in Application.TRANSITIONS.get(application.current_status, set()):
             application.transition_to(Application.Status.OFFER_ISSUED, request.user, "Offer issued after document review.")
         write_audit(actor=request.user, action="OFFER_ISSUED", entity="Offer", entity_id=offer.public_id, metadata={"application_id": application.public_id, "expires_at": offer.expires_at.isoformat()})
-        try:
-            send_offer_notice(offer=offer)
-        except Exception:
-            pass
-        return Response(OfferAdminSerializer(offer).data, status=201)
+        return offer
 
     @action(detail=True, methods=("post",), url_path="attachments", parser_classes=(MultiPartParser, FormParser, JSONParser))
     def add_attachment(self, request, public_id=None):

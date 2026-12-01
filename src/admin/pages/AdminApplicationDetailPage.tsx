@@ -89,8 +89,6 @@ export default function AdminApplicationDetailPage() {
   const [contactPerson, setContactPerson] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [documents, setDocuments] = useState<AdminDocument[]>([]);
-  const [offerDetails, setOfferDetails] = useState("");
-  const [issuingOffer, setIssuingOffer] = useState(false);
   const [hasOffer, setHasOffer] = useState(false);
 
   async function load() {
@@ -219,20 +217,6 @@ export default function AdminApplicationDetailPage() {
       setActionError(reason instanceof Error ? reason.message : "Unable to review document.");
     } finally {
       setReviewing("");
-    }
-  };
-
-  const issueOffer = async () => {
-    setIssuingOffer(true);
-    setActionError("");
-    try {
-      await runAdminAction("applications", id, "issue-offer", { offer_details: offerDetails });
-      setOfferDetails("");
-      await load();
-    } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : "Unable to issue offer.");
-    } finally {
-      setIssuingOffer(false);
     }
   };
 
@@ -387,13 +371,9 @@ export default function AdminApplicationDetailPage() {
             </section>
             {canReviewDocuments && <section id="application-offer" className="admin-card admin-card-full">
               <div className="admin-card-header"><h2>Offer</h2></div>
-              {hasOffer ? <p>An offer is already on file for this application.</p> :
-                !documents.length || documents.some((document) => document.upload_status !== "REVIEWED") ?
-                <p>Approve all uploaded documents before preparing an offer.</p> :
-                <div className="admin-form admin-form-grid">
-                <label className="admin-field-wide">Offer details<textarea rows={5} value={offerDetails} onChange={(event) => setOfferDetails(event.target.value)} placeholder="Add the offer terms and next steps that should appear in the candidate email and portal." /></label>
-                <div className="admin-form-actions admin-field-wide"><button className="admin-btn admin-btn-primary" disabled={issuingOffer || !offerDetails.trim() || !documents.length || documents.some((document) => document.upload_status !== "REVIEWED")} onClick={() => void issueOffer()}>{issuingOffer ? "Issuing…" : "Issue offer · 15-day acceptance window"}</button></div>
-              </div>}
+              {hasOffer || (documents.length > 0 && documents.every(document => document.upload_status === "REVIEWED")) ?
+                <Link className="admin-btn admin-btn-primary" to={`/offer-app/${id}`} reloadDocument target="_blank" rel="noopener">{hasOffer ? "Open issued offer" : "Create offer letter"} <ExternalLink /></Link> :
+                <p>Approve all uploaded documents before preparing an offer.</p>}
             </section>}
             <section id="recruitment-history" className="admin-card admin-card-full">
               <div className="admin-card-header"><h2>Recruitment timeline</h2></div>

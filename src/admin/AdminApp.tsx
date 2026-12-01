@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useParams } from "react-router-dom";
 import { AdminAuthProvider } from "./AdminAuth";
 import { ProtectedAdmin, RequireAdminRoles } from "./AdminLayout";
 import AdminLoginPage from "./pages/AdminLoginPage";
@@ -17,12 +17,19 @@ import { AdminUsersPage } from "./pages/AdminUsersAuditPages";
 import AdminCookieManagementPage from "./pages/AdminCookieManagementPage";
 import "../styles/admin.css";
 
+
 function AdminMetadata() {
   useEffect(() => {
     let robots = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
     if (!robots) { robots = document.createElement("meta"); robots.name = "robots"; document.head.appendChild(robots); }
     robots.content = "noindex, nofollow";
   }, []);
+  return null;
+}
+
+function OfferWorkspaceRedirect() {
+  const { id } = useParams();
+  useEffect(() => { window.location.replace(id ? `/offer-app/${encodeURIComponent(id)}` : "/offer-app"); }, [id]);
   return null;
 }
 
@@ -33,6 +40,7 @@ export default function AdminApp() {
     <Route index element={<Navigate to="dashboard" replace />} /><Route path="dashboard" element={gate(<AdminDashboardPage />)} />
     <Route path="jobs" element={gate(<AdminJobsPage />)} /><Route path="jobs/new" element={gate(<AdminJobFormPage />)} /><Route path="jobs/:id" element={gate(<AdminJobFormPage />)} />
     <Route path="applications" element={gate(<AdminApplicationsPage />)} /><Route path="applications/:id" element={gate(<AdminApplicationDetailPage />)} />
+    <Route path="offer-workspace/:id?" element={<OfferWorkspaceRedirect />} />
     <Route path="candidates" element={gate(<AdminCandidatesPage />)} /><Route path="candidates/:id" element={gate(<AdminCandidateDetailPage />)} />
     <Route path="selected-candidates" element={gate(<AdminSelectedCandidatesPage />)} />
     <Route path="interviews" element={gate(<AdminResourceListPage resource="interviews" />)} /><Route path="interviews/:id" element={gate(<AdminResourceDetailPage resource="interviews" />)} />

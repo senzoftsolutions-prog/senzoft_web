@@ -11,6 +11,7 @@
     { "source": "/candidate/:path*", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
     { "source": "/admin/:path*", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
     { "source": "/careers/apply/:path*", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
+    { "source": "/offer-app/:path*", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
     { "source": "/search", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }] }
   ],
   "rewrites": [
@@ -19,6 +20,7 @@
     { "source": "/django-admin/(.*)", "destination": "/api/index.py" },
     { "source": "/about", "destination": "/about.html" },
     { "source": "/contact", "destination": "/contact.html" },
+    { "source": "/offer-app/:path*", "destination": "/offer-app.html" },
     { "source": "/", "destination": "/index.html" },
     { "source": "/(.*)", "destination": "/spa.html" }
   ]

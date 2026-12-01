@@ -13,8 +13,8 @@ export default function AdminLoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   useEffect(() => { document.title = "Super Admin login | SENZOFT"; }, []);
-  if (user) return <Navigate to="/admin/dashboard" replace />;
   const destination = (location.state as { from?: string } | null)?.from ?? "/admin/dashboard";
+  if (user) return <Navigate to={destination} replace />;
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setError(""); setLoading(true);

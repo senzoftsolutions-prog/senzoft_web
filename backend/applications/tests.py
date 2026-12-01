@@ -7,7 +7,8 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 from unittest.mock import MagicMock, patch
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone as utc_timezone
+from decimal import Decimal
 from pathlib import Path
 from io import StringIO
 from urllib.parse import urlsplit
@@ -17,10 +18,75 @@ from accounts.models import User
 from audit.models import AuditLog
 from careers.models import CandidateProfile, Job
 from .models import Application, ApplicationStatusHistory, BackgroundVerification, Document, Interview, InterviewQuestion, InterviewResponse, Joining, Offer
+from .offer_terms import annual_income_tax, chennai_profession_tax, compensation
 from notifications.models import Notification
 
 
 class RecruitmentFoundationTests(TestCase):
+    def test_offer_compensation_reconciles_and_uses_current_ceilings(self):
+        rows = {row["label"]: Decimal(row["annual"]) for row in compensation(Decimal("450000"), "capped", "outside")["rows"]}
+        self.assertEqual(rows["Employer provident fund"], 35964)
+        self.assertEqual(rows["Employee provident fund"], 35964)
+        high_salary = compensation(Decimal("600000"), "capped", "outside")
+        self.assertEqual(next(row["monthly"] for row in high_salary["rows"] if row["label"] == "Employer provident fund"), "3000.00")
+        self.assertEqual(rows["Gross pay"] + rows["Employer provident fund"] + rows["Gratuity provision"], 450000)
+        self.assertEqual(rows["Basic salary"] + rows["House rent allowance"] + rows["Special allowance"], rows["Gross pay"])
+        self.assertEqual(rows["Chennai profession tax"], 2500)
+        self.assertEqual(chennai_profession_tax(45001), 930)
+        self.assertEqual(annual_income_tax(Decimal("1275000")), 0)
+        self.assertEqual(annual_income_tax(Decimal("1280000")), 5200)
+        self.assertEqual(annual_income_tax(Decimal("2000000")), 192400)
+
+    @patch("config.admin_api.send_offer_notice", return_value=1)
+    @patch("applications.views.send_application_update")
+    @patch("django.utils.timezone.now", return_value=datetime(2026, 12, 1, 10, tzinfo=utc_timezone.utc))
+    def test_structured_offer_preview_and_issue(self, _now, _status_email, email):
+        application = Application.objects.create(
+            candidate=self.candidate, job=self.job, current_status=Application.Status.BGV_COMPLETED,
+        )
+        payload = {
+            "name": "Example Candidate", "aadhaar_last4": "4321", "address": "Chennai",
+            "role": "Software Engineer", "department": "Engineering", "reference": "SZ/HR/OL/TEST",
+            "offer_date": "2026-12-01", "joining_date": "2026-12-03", "annual_ctc": "450000",
+            "pf": "capped", "esi": "outside", "manager": "HR", "workplace": "Chennai",
+            "arrangement": "On-site", "notes": "",
+        }
+        admin = APIClient()
+        admin.force_authenticate(self.superadmin)
+        url = f"/api/v1/admin/applications/{application.public_id}"
+        self.assertEqual(admin.post(f"{url}/preview-offer/", payload, format="json").status_code, 400)
+        Document.objects.create(
+            candidate=self.candidate, application=application, document_type=Document.Type.RESUME,
+            file_name="resume.pdf", file_size=100, mime_type="application/pdf", storage_key="test/resume.pdf",
+            upload_status=Document.UploadStatus.REVIEWED,
+        )
+        preview = admin.post(f"{url}/preview-offer/", payload, format="json")
+        self.assertEqual(preview.status_code, 200, preview.data)
+        self.assertFalse(Offer.objects.filter(application=application).exists())
+        email.assert_not_called()
+        response = admin.post(f"{url}/issue-offer/", {"letter_terms": payload}, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["letter_terms"], preview.data)
+        self.assertEqual(response.data["joining_date"], "2026-12-03")
+        self.assertEqual(response.data["letter_terms"]["accept_by"], "2026-12-03")
+        self.assertTrue(response.data["email_sent"])
+        self.assertEqual(admin.post(f"{url}/issue-offer/", {"letter_terms": payload}, format="json").status_code, 400)
+        email.assert_called_once()
+        candidate = APIClient()
+        candidate.force_authenticate(self.candidate_user)
+        self.assertEqual(candidate.get("/api/v1/offer-policy/v1/").status_code, 404)
+        policy = candidate.get("/api/v1/offer-policy/v1/", {"offer": response.data["id"]})
+        self.assertEqual(policy.status_code, 200)
+        self.assertEqual(len(policy.data["pages"]), 6)
+        detail = candidate.get(f"/api/v1/candidates/me/offers/{response.data['id']}/")
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertEqual(detail.data["letter_terms"], preview.data)
+        accepted = candidate.post(f"/api/v1/candidates/me/offers/{response.data['id']}/accept/",
+                                  {"signed_name": payload["name"]}, format="json")
+        self.assertEqual(accepted.status_code, 200, accepted.data)
+        self.assertEqual(accepted.data["signed_name"], payload["name"])
+        self.assertEqual(accepted.data["status"], Offer.Status.ACCEPTED)
+
     def setUp(self):
         self.candidate_user = User.objects.create_user(username="candidate", email="candidate@example.com", password="safe-test-password")
         self.recruiter = User.objects.create_user(username="recruiter", email="recruiter@example.com", password="safe-test-password", role=User.Role.RECRUITER)

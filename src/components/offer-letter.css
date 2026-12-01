@@ -1,0 +1,37 @@
+.offer-print-actions { margin: 1rem 0; }
+.offer-letter { color: #14213a; width: min(100%, 54rem); margin: 1rem auto; }
+.offer-paper { box-sizing: border-box; background: white; border: 1px solid #dae1eb; margin-bottom: 1rem; padding: clamp(1rem, 4vw, 2.5rem); overflow-wrap: anywhere; }
+.offer-paper h2, .offer-paper h3 { color: #913700; margin: .8em 0 .4em; }
+.offer-paper h2 { font-size: 1.55em; line-height: 1.15; font-weight: 750; }
+.offer-paper h3 { font-size: 1.1em; line-height: 1.2; font-weight: 700; }
+.offer-paper p, .offer-paper ol { margin: .55em 0; }
+.offer-paper ol { padding-left: 1.5rem; }
+.offer-paper li { margin: .32em 0; }
+.offer-letterhead { display: grid; gap: .2rem; border-bottom: 2px solid #f47721; padding-bottom: .65rem; margin-bottom: 1rem; font-size: .85em; }
+.offer-letterhead img { width: 150px; height: auto; margin-bottom: .35rem; }
+.offer-eyebrow { text-transform: uppercase; font-weight: 700; color: #913700; font-size: .8em; letter-spacing: .08em; }
+.offer-terms-list { margin: .55em 0; }
+.offer-terms-list div { display: grid; grid-template-columns: 2fr 3fr; gap: .5em; padding: .35em .55em; border-bottom: 1px solid #e4e9f0; }
+.offer-terms-list dt { font-weight: 650; }
+.offer-pay-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: clamp(.75rem, 2.5vw, .95rem); }
+.offer-pay-table td, .offer-pay-table th { border-bottom: 1px solid #d8dfe8; padding: .38em .5em; text-align: right; }
+.offer-pay-table th:first-child { text-align: left; }
+.offer-pay-table thead, .offer-pay-table tbody tr:last-child { background: #fff3e9; font-weight: 700; }
+.offer-policy-page { margin: 0 0 1rem; background: white; }
+.offer-policy-page img { display: block; width: 100%; height: auto; }
+.offer-salary-note { font-size: .83em; color: #394a60; }
+.offer-notes { white-space: pre-wrap; }
+.offer-button { color: white; background: #a33b05; border: 1px solid #a33b05; border-radius: .55rem; min-height: 44px; padding: .55rem .9rem; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.offer-button.secondary { color: #17243a; background: white; border-color: #b9c4d1; }
+.offer-button:disabled { opacity: .55; cursor: default; }
+@media print {
+  @page { size: A4; margin: 0; }
+  body:has(.offer-letter) { background: white !important; margin: 0 !important; overflow: visible !important; }
+  body:has(.offer-letter) :not(.offer-letter, .offer-letter *, :has(.offer-letter)) { display: none !important; }
+  body:has(.offer-letter) :has(.offer-letter) { display: block !important; position: static !important; overflow: visible !important; width: auto !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: white !important; box-shadow: none !important; }
+  .offer-letter { width: 210mm; margin: 0; font: 11pt/1.35 Arial, sans-serif; print-color-adjust: exact; }
+  .offer-paper, .offer-policy-page { width: 100%; min-height: 296mm; border: 0; margin: 0; break-after: page; }
+  .offer-paper { padding: 17mm; }
+  .offer-paper:last-child { break-after: auto; }
+  .offer-pay-table { font-size: 9pt; }
+}

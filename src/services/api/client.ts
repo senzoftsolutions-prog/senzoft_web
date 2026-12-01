@@ -4,8 +4,9 @@ const DEFAULT_API_BASE_URL = import.meta.env.PROD
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ?? DEFAULT_API_BASE_URL
 ).replace(/\/$/, "");
-const ACCESS_KEY = "senzoft-admin-access";
-const REFRESH_KEY = "senzoft-admin-refresh";
+const SESSION_NAMESPACE = /^\/offer-app(?:\/|\.html$|$)/.test(window.location.pathname) ? "senzoft-offers" : "senzoft-admin";
+const ACCESS_KEY = `${SESSION_NAMESPACE}-access`;
+const REFRESH_KEY = `${SESSION_NAMESPACE}-refresh`;
 
 export type ApiError = {
   success?: false;
