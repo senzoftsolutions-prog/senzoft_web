@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { OfferLetter, type OfferLetterData } from "../../components/OfferLetter";
 import {
   ArrowRight,
+  LockKeyhole,
   Bell,
   BriefcaseBusiness,
   CalendarDays,
@@ -20,6 +21,7 @@ import {
   deleteBgvDocument,
   deleteResume,
   decideOffer,
+  uploadSignedOffer,
   getCandidateApplication,
   getCandidateDashboard,
   getOffer,
@@ -431,9 +433,10 @@ export function CandidateEventsPage() {
                   >
                     <CalendarDays />
                     <div>
-                      <Link to={item.interview_type === "AI_SCREENING" ? `/candidate/interviews/${item.id}` : `/candidate/applications/${item.application_id}`}><strong>
+                      <Link to={item.interview_type === "ONLINE_ASSESSMENT" ? `/candidate/assessments/${item.id}` : item.interview_type === "AI_SCREENING" ? `/candidate/interviews/${item.id}` : `/candidate/applications/${item.application_id}`}><strong>
                         {item.interview_type === "AI_SCREENING"
                           ? "First-round AI pre-screening"
+                          : item.interview_type === "ONLINE_ASSESSMENT" ? "Online assessment"
                           : `${item.configuration?.round ? `Round ${String(item.configuration.round)} · ` : ""}${label(item.interview_type)} interview`}
                       </strong></Link>
                       <span>{item.job_title}</span>
@@ -445,7 +448,7 @@ export function CandidateEventsPage() {
                       </>}
                       {typeof item.configuration?.contact_person === "string" && item.configuration.contact_person && <span>Contact: {item.configuration.contact_person}{item.configuration.contact_phone ? ` · ${String(item.configuration.contact_phone)}` : ""}</span>}
                       {item.instructions && <span>{item.instructions}</span>}
-                      {item.interview_type !== "AI_SCREENING" && item.scheduled_at && <button className="candidate-btn secondary candidate-interview-action" onClick={() => window.open(candidateCalendarUrl(item), "_blank", "noopener,noreferrer")}>Add to Google Calendar</button>}
+                      {!["AI_SCREENING", "ONLINE_ASSESSMENT"].includes(item.interview_type) && item.scheduled_at && <button className="candidate-btn secondary candidate-interview-action" onClick={() => window.open(candidateCalendarUrl(item), "_blank", "noopener,noreferrer")}>Add to Google Calendar</button>}
                     </div>
                     <CandidateStatus value={item.status} />
                   </article>
@@ -1322,7 +1325,7 @@ function BgvPanel({ dashboard }: { dashboard: CandidateDashboard }) {
       await uploadBgvDocumentObject(request, file);
       await completeBgvDocumentUpload(request.document_id);
       await documents.load();
-      setMessage("Document uploaded successfully.");
+      setMessage("Document uploaded successfully. The recruitment team will review your documents before releasing an offer.");
     } catch (reason) {
       setMessage(
         reason instanceof Error ? reason.message : "Unable to upload document.",
@@ -1362,6 +1365,7 @@ function BgvPanel({ dashboard }: { dashboard: CandidateDashboard }) {
         .
       </p>
       {message && <p role="status">{message}</p>}
+      <Link className="candidate-btn secondary" to="/candidate/offers">Check offer status</Link>
       {documents.loading && <p>Loading documents…</p>}
       {documents.error && <p role="alert">{documents.error}</p>}
       <div className="candidate-bgv-upload-grid">
@@ -1409,7 +1413,7 @@ export function CandidateApplicationDetailPage() {
               {["SELECTED", "DOCUMENTS_REQUESTED", "DOCUMENTS_SUBMITTED", "BACKGROUND_VERIFICATION", "BGV_COMPLETED"].includes(state.data.current_status) &&
                 <Link className="candidate-btn primary" to="/candidate/documents">View documents</Link>}
               {["OFFER_ISSUED", "OFFER_ACCEPTED", "JOINING_PROCESS"].includes(state.data.current_status) &&
-                <Link className="candidate-btn primary" to="/candidate/events">View offer and joining details</Link>}
+                <Link className="candidate-btn primary" to="/candidate/offers">View offer letters</Link>}
             </article>
             {state.data.latest_interview?.interview_type === "AI_SCREENING" &&
               ["READY", "SCHEDULED", "CREATED", "IN_PROGRESS"].includes(
@@ -1456,9 +1460,10 @@ export function CandidateApplicationDetailPage() {
                     const { configuration, scheduled_at, status, interview_type } = interview;
                     const faceToFace = configuration?.interview_format === "FACE_TO_FACE";
                     const meetingLink = typeof configuration?.meeting_link === "string" ? configuration.meeting_link : "";
-                    const calendarUrl = interview_type !== "AI_SCREENING" && scheduled_at ? candidateCalendarUrl(interview) : "";
+                    const isAssessment = interview_type === "ONLINE_ASSESSMENT";
+                    const calendarUrl = !isAssessment && interview_type !== "AI_SCREENING" && scheduled_at ? candidateCalendarUrl(interview) : "";
                     const title = interview_type === "AI_SCREENING" ? "AI pre-screen" :
-                      interview_type === "HR" ? "HR interview" : `${label(interview_type.toLowerCase())} interview`;
+                      isAssessment ? "Online assessment" : interview_type === "HR" ? "HR interview" : `${label(interview_type.toLowerCase())} interview`;
                     const marker = status === "COMPLETED" ? "complete" : status === "SCHEDULED" ? "current" : "";
                     return (
                       <li key={interview.id} className={marker}>
@@ -1468,11 +1473,12 @@ export function CandidateApplicationDetailPage() {
                         </div>
                         {scheduled_at ? <time dateTime={scheduled_at}>{formatDate(scheduled_at)}</time> :
                           status === "SCHEDULED" && <p>Date and time to be confirmed</p>}
-                        {typeof configuration?.interview_format === "string" && (
+                        {!isAssessment && typeof configuration?.interview_format === "string" && (
                           <p>{faceToFace ? `Face to face${configuration.location_address ? ` · ${String(configuration.location_address)}` : ""}` : "Online interview"}</p>
                         )}
                         {typeof configuration?.contact_person === "string" && <p>Contact {configuration.contact_person}{configuration.contact_phone ? ` · ${String(configuration.contact_phone)}` : ""}</p>}
                         {interview.instructions && <p className="candidate-interview-instructions">{interview.instructions}</p>}
+                        {isAssessment && <Link className="candidate-btn primary" to={`/candidate/assessments/${interview.id}`}>Open online assessment</Link>}
                         {(meetingLink || calendarUrl) && (
                           <div className="candidate-interview-actions">
                             {meetingLink && <a className="candidate-btn primary" href={meetingLink} target="_blank" rel="noreferrer">{faceToFace ? "Open location" : "Open meeting"}</a>}
@@ -1523,43 +1529,157 @@ export function CandidateBgvPage() {
   return null;
 }
 export function CandidateOffersPage() {
-  return <CandidateEventsPage />;
+  const state = useLoad(async () => {
+    const [offers, applications, documents] = await Promise.all([listOffers(), listApplications(), listDocuments()]);
+    return { offers: offers.results, applications: applications.results, documents: documents.results };
+  });
+  const locked = state.data?.applications.filter(app =>
+    !state.data?.offers.some(offer => offer.application_id === app.id) &&
+    !["REJECTED", "WITHDRAWN", "CANCELLED"].includes(app.current_status));
+  return <section>
+    {heading("Careers portal", "Offer letters", "Download your latest offer and return your signed copy here.")}
+    <CandidateState {...state} empty={!state.data} onRetry={state.load}>
+      {state.data?.offers.map(offer => <article key={offer.id} className="candidate-card candidate-offer-stage">
+        <CandidateStatus value={offer.status} />
+        <h2>{offer.letter_terms.role || offer.job_title}</h2>
+        <p>{offer.letter_terms.reference} {offer.letter_terms.revision && " | Revision " + offer.letter_terms.revision}</p>
+        <p>{offer.scan_uploaded_at ? "Signed PDF received." : offer.status === "ACCEPTED" ? "Offer accepted. You can also upload your signed PDF." : "Open the latest letter to review your offer."}</p>
+        <Link className="candidate-btn primary" to={`/candidate/offers/${offer.id}`}>Open offer letter</Link>
+      </article>)}
+      {locked?.map(app => {
+        const files = state.data?.documents.filter(file => file.application_id === app.id) ?? [];
+        const uploaded = files.length ? files.every(file => ["UPLOADED", "REVIEWED"].includes(file.upload_status)) :
+          ["DOCUMENTS_SUBMITTED", "BACKGROUND_VERIFICATION", "BGV_COMPLETED"].includes(app.current_status);
+        return <article className="candidate-card candidate-offer-stage" key={app.id}>
+          <h2>{app.job_title}</h2>
+          <p>{uploaded ? "Your documents were uploaded successfully. The recruitment team will review them and notify you when your offer is released."
+            : files.some(file => file.upload_status === "REJECTED") ? "Please replace the rejected documents before review."
+            : ["SELECTED", "DOCUMENTS_REQUESTED"].includes(app.current_status) ? "Upload your requested documents for recruitment review."
+            : "Document upload opens after selection. Your offer will appear here once released."}</p>
+          {(["SELECTED", "DOCUMENTS_REQUESTED"].includes(app.current_status) || files.length > 0) && <Link to="/candidate/documents">View documents</Link>}
+          <LockedOfferActions />
+        </article>;
+      })}
+      {state.data && !state.data.offers.length && !locked?.length && <article className="candidate-card candidate-offer-stage">
+        <p>Offer letters become available after selection, document review and release by the recruitment team.</p>
+        <LockedOfferActions />
+      </article>}
+    </CandidateState>
+  </section>;
 }
+
+function LockedOfferActions() {
+  return <div className="candidate-offer-actions">
+    <button className="candidate-btn secondary" disabled><LockKeyhole size={16} /> Download offer</button>
+    <button className="candidate-btn secondary" disabled><LockKeyhole size={16} /> Upload signed offer</button>
+  </div>;
+}
+const signingDate = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Kolkata",
+});
+
 export function CandidateOfferDetailPage() {
   const { id = "" } = useParams();
   const state = useLoad(() => getOffer(id));
   const [signedName, setSignedName] = useState("");
+  const [signedPlace, setSignedPlace] = useState("");
+  const [today, setToday] = useState(() => signingDate.format(new Date()));
+  useEffect(() => {
+    const refresh = () => setToday(signingDate.format(new Date()));
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, []);
+  const readyToSign = Boolean(signedName.trim() && signedPlace.trim());
+  const [scan, setScan] = useState<File>();
+  const scanInput = useRef<HTMLInputElement>(null);
+  const [scanError, setScanError] = useState("");
+  const revision = state.data?.letter_terms.revision ?? 1;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const decide = async (decision: "accept" | "decline") => {
     setBusy(true); setMessage("");
-    try { await decideOffer(id, decision, signedName); await state.load(); setMessage(decision === "accept" ? "Offer accepted and signed." : "Offer declined."); }
+    try { await decideOffer(id, decision, signedName, revision, signedPlace.trim()); await state.load(); setMessage(decision === "accept" ? "Offer accepted and signed." : "Offer declined."); }
     catch (reason) { setMessage(reason instanceof Error ? reason.message : "Unable to update the offer."); }
     finally { setBusy(false); }
+  };
+  const submitScan = async () => {
+    if (!scan || busy) return;
+    setScanError("");
+    setBusy(true);
+    setMessage("");
+    try {
+      await uploadSignedOffer(id, scan, signedName, revision, signedPlace.trim());
+      setScan(undefined);
+      await state.load();
+      setMessage("Signed offer uploaded successfully and shared with the recruitment team.");
+    } catch (reason) {
+      setScanError(reason instanceof Error ? reason.message : "Could not upload your signed offer.");
+    } finally { setBusy(false); }
   };
   return (
     <section>
       {heading(
         "Offer",
-        "Offer status",
-        "The offer letter and next steps are sent to your registered email.",
+        revision > 1 ? "Revised offer " + revision : "Offer letter",
+        "Download the latest letter, review the terms and sign online or upload a signed PDF.",
       )}
       <CandidateState {...state} empty={!state.data} onRetry={state.load}>
         {state.data && (
           <article className="candidate-card">
             <h2>{state.data.job_title}</h2>
+            <p style={{ overflowWrap: "anywhere" }}>Senzoft Software Solutions Private Limited · CIN U62013TN2026PTC200833</p>
             <CandidateStatus value={state.data.status} />
             {state.data.letter_terms && "compensation" in state.data.letter_terms
               ? <OfferLetter letter={state.data.letter_terms as OfferLetterData} offerId={state.data.id} signedName={state.data.signed_name} />
               : <p>{state.data.offer_details}</p>}
             <p>Accept by {state.data.expires_at ? formatDate(state.data.expires_at) : "the expiry date"}.</p>
-            {state.data.signed_name && <p>Signed by {state.data.signed_name}{state.data.accepted_at ? ` on ${formatDate(state.data.accepted_at)}` : ""}</p>}
+            {state.data.signed_name && <p>Signed by {state.data.signed_name}{state.data.accepted_at ? ` on ${signingDate.format(new Date(state.data.accepted_at))}` : ""}{state.data.signed_place && ` in ${state.data.signed_place}`}</p>}
             {message && <p role="status">{message}</p>}
             {["ISSUED", "VIEWED"].includes(state.data.status) && <>
-              <label>Type your full legal name to sign<input value={signedName} maxLength={160} onChange={(event) => setSignedName(event.target.value)} /></label>
-              <button className="candidate-btn primary" disabled={busy || !signedName.trim()} onClick={() => void decide("accept")}>{busy ? "Submitting…" : "Sign and accept offer"}</button>
+              <label className="candidate-signature-field">
+                Type your full legal name to sign
+                <input type="text" autoComplete="name" required placeholder="Enter your full legal name"
+                  value={signedName} maxLength={160} disabled={busy} onChange={(event) => setSignedName(event.target.value)} />
+              </label>
+              <div className="candidate-signing-details">
+                <label className="candidate-signature-field">Date of signing (IST)
+                  <input type="text" readOnly value={today} />
+                </label>
+                <label className="candidate-signature-field">Place of signing
+                  <input type="text" required placeholder="Enter city or town" maxLength={60}
+                    disabled={busy} value={signedPlace} onChange={event => setSignedPlace(event.target.value)} />
+                </label>
+              </div>
+              <div className="candidate-offer-actions">
+              <button className="candidate-btn primary" disabled={busy || !readyToSign} onClick={() => void decide("accept")}>{busy ? "Submitting…" : "Sign and accept offer"}</button>
               <button className="candidate-btn secondary" disabled={busy} onClick={() => void decide("decline")}>Decline offer</button>
+              </div>
             </>}
+            {state.data.scan_uploaded_at ? <p>Signed PDF received on {formatDate(state.data.scan_uploaded_at)}.</p> :
+              ["ISSUED", "VIEWED", "ACCEPTED"].includes(state.data.status) && <section className="candidate-offer-stage signed-upload">
+                <h3>Upload signed offer</h3>
+                <p>Scan all signed pages into one PDF up to 3 MB. {state.data.status !== "ACCEPTED" && "Enter your full legal name and place of signing above. Uploading confirms your acceptance of this offer."}</p>
+                <input ref={scanInput} hidden aria-label="Signed offer PDF" type="file" accept="application/pdf,.pdf" disabled={busy} onChange={event => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  event.target.value = "";
+                  const invalid = !file.size || file.size > 3 * 1024 * 1024 || !/\.pdf$/i.test(file.name);
+                  setScanError(invalid ? "Choose a non-empty PDF up to 3 MB." : "");
+                  setScan(invalid ? undefined : file);
+                }} />
+                <button type="button" className={scan ? "candidate-btn secondary" : "candidate-btn primary"} disabled={busy} onClick={() => scanInput.current?.click()}>
+                  <FileText size={18} /> {scan ? "Change PDF" : "Choose signed PDF"}
+                </button>
+                {scanError && <p role="alert">{scanError}</p>}
+                {scan && <>
+                  <p role="status">{scan.name} · {Math.ceil(scan.size / 1024)} KB</p>
+                  {state.data.status !== "ACCEPTED" && !readyToSign && <p>Enter your name and place above to continue.</p>}
+                  <button type="button" className="candidate-btn primary" disabled={busy || (state.data.status !== "ACCEPTED" && !readyToSign)} onClick={() => void submitScan()}>
+                    <Upload size={16} /> {busy ? "Uploading…" : state.data.status === "ACCEPTED" ? "Upload signed offer" : "Upload and accept offer"}
+                  </button>
+                </>}
+              </section>}
           </article>
         )}
       </CandidateState>

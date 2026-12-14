@@ -128,6 +128,7 @@ class ApplicationAttachment(TimeStampedModel):
 class Interview(TimeStampedModel):
     class Type(models.TextChoices):
         AI_SCREENING = "AI_SCREENING", "AI screening"
+        ONLINE_ASSESSMENT = "ONLINE_ASSESSMENT", "Online assessment"
         TECHNICAL = "TECHNICAL", "Technical"
         HR = "HR", "HR"
         MANAGERIAL = "MANAGERIAL", "Managerial"
@@ -301,6 +302,7 @@ class Offer(TimeStampedModel):
     offer_details = models.TextField(blank=True)
     letter_terms = models.JSONField(default=dict, blank=True, editable=False)
     signed_name = models.CharField(max_length=160, blank=True)
+    signed_place = models.CharField(max_length=60, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="offers_created")
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="offers_updated")
 
@@ -320,3 +322,48 @@ class Joining(TimeStampedModel):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     location = models.CharField(max_length=160)
     department = models.CharField(max_length=120)
+
+
+class HRDocument(TimeStampedModel):
+    class Kind(models.TextChoices):
+        APPOINTMENT = "APPOINTMENT", "Appointment letter"
+        ONBOARDING = "ONBOARDING", "Onboarding confirmation"
+        ID_CARD = "ID_CARD", "ID card"
+
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        REQUESTED = "REQUESTED", "Details requested"
+        SUBMITTED = "SUBMITTED", "Details submitted"
+        ISSUED = "ISSUED", "Issued"
+        SIGNED = "SIGNED", "Signed / confirmed"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    application = models.ForeignKey(Application, on_delete=models.PROTECT, related_name="hr_documents")
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
+    details = models.JSONField(default=dict)
+    issued_at = models.DateTimeField(null=True, blank=True)
+    signed_at = models.DateTimeField(null=True, blank=True)
+    signed_name = models.CharField(max_length=160, blank=True)
+    email_sent = models.BooleanField(default=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="hr_documents_created")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class SignedOfferScan(TimeStampedModel):
+    offer = models.OneToOneField(Offer, on_delete=models.CASCADE, related_name="signed_scan")
+    revision = models.PositiveIntegerField()
+    pdf = models.BinaryField()
+
+
+class OfferRevision(TimeStampedModel):
+    offer = models.ForeignKey(Offer, on_delete=models.CASCADE, related_name="previous_versions")
+    revision = models.PositiveIntegerField()
+    letter_terms = models.JSONField()
+    issued_at = models.DateTimeField(null=True)
+    archived_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("offer", "revision"), name="unique_offer_revision")]

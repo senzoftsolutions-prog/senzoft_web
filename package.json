@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --config vite.config.ts",
     "prebuild": "npm run seo:sitemap",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
@@ -12,7 +12,7 @@
     "test": "vitest run src",
     "test:e2e": "playwright test",
     "test:seo": "node scripts/run-seo-e2e.mjs",
-    "preview": "vite preview",
+    "preview": "vite preview --config vite.config.ts",
     "seo:sitemap": "node --experimental-strip-types scripts/generate-sitemap.mjs",
     "media:import": "node scripts/import-pexels.mjs",
     "media:fields": "node scripts/import-pexels-fields.mjs"

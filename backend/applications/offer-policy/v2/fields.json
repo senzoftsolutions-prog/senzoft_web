@@ -1,0 +1,730 @@
+[
+  {
+    "page": 0,
+    "key": "reference_line",
+    "rect": [
+      53.8,
+      111.0,
+      550.0,
+      125.0
+    ],
+    "size": 10.5,
+    "bold": true,
+    "align": "left"
+  },
+  {
+    "page": 0,
+    "key": "name",
+    "rect": [
+      53.8,
+      141.0,
+      550.0,
+      155.0
+    ],
+    "size": 10.5,
+    "bold": true,
+    "align": "left"
+  },
+  {
+    "page": 0,
+    "key": "address",
+    "rect": [
+      53.8,
+      156.0,
+      550.0,
+      185.0
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 0,
+    "key": "contact",
+    "rect": [
+      53.8,
+      186.0,
+      550.0,
+      201.0
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 0,
+    "key": "subject",
+    "rect": [
+      53.8,
+      260.0,
+      550.0,
+      274.0
+    ],
+    "size": 10.5,
+    "bold": true,
+    "align": "left"
+  },
+  {
+    "page": 0,
+    "key": "greeting",
+    "rect": [
+      53.8,
+      274.0,
+      550.0,
+      287.0
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 1,
+    "key": "reporting_instruction",
+    "rect": [
+      53.8,
+      476.3,
+      550.0,
+      503.0
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 3,
+    "key": "workplace_clause",
+    "rect": [
+      53.8,
+      206.2,
+      568.0,
+      247.0
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 3,
+    "key": "working_hours_clause",
+    "rect": [
+      53.8,
+      606.3,
+      555.0,
+      647.0
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 0,
+    "key": "role",
+    "rect": [
+      217.5,
+      397.3,
+      535.0,
+      413.8
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 0,
+    "key": "department",
+    "rect": [
+      217.5,
+      419.8,
+      535.0,
+      436.3
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 0,
+    "key": "workplace",
+    "rect": [
+      217.5,
+      464.8,
+      535.0,
+      481.3
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 0,
+    "key": "arrangement",
+    "rect": [
+      217.5,
+      487.3,
+      535.0,
+      503.8
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 0,
+    "key": "joining_date",
+    "rect": [
+      217.5,
+      509.9,
+      535.0,
+      526.4
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 0,
+    "key": "manager",
+    "rect": [
+      217.5,
+      532.4,
+      535.0,
+      548.9
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 0,
+    "key": "ctc",
+    "rect": [
+      217.5,
+      554.9,
+      535.0,
+      571.4
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 2,
+    "key": "employee_line",
+    "rect": [
+      53.8,
+      137.8,
+      550.0,
+      154.5
+    ],
+    "size": 12,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 2,
+    "key": "effective_line",
+    "rect": [
+      53.8,
+      155.0,
+      550.0,
+      172.0
+    ],
+    "size": 12,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Basic salary",
+    "rect": [
+      350.0,
+      229.4,
+      435.0,
+      242.9
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Basic salary",
+    "rect": [
+      450.0,
+      229.4,
+      539.0,
+      242.9
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:House rent allowance",
+    "rect": [
+      350.0,
+      248.1,
+      435.0,
+      261.6
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:House rent allowance",
+    "rect": [
+      450.0,
+      248.1,
+      539.0,
+      261.6
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Special allowance",
+    "rect": [
+      350.0,
+      266.9,
+      435.0,
+      280.4
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Special allowance",
+    "rect": [
+      450.0,
+      266.9,
+      539.0,
+      280.4
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Gross pay",
+    "rect": [
+      350.0,
+      285.6,
+      435.0,
+      299.1
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Gross pay",
+    "rect": [
+      450.0,
+      285.6,
+      539.0,
+      299.1
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Employer provident fund",
+    "rect": [
+      350.0,
+      327.9,
+      435.0,
+      341.4
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Employer provident fund",
+    "rect": [
+      450.0,
+      327.9,
+      539.0,
+      341.4
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Employer ESI",
+    "rect": [
+      350.0,
+      346.6,
+      435.0,
+      360.1
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Employer ESI",
+    "rect": [
+      450.0,
+      346.6,
+      539.0,
+      360.1
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Gratuity provision",
+    "rect": [
+      350.0,
+      365.4,
+      435.0,
+      378.9
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Gratuity provision",
+    "rect": [
+      450.0,
+      365.4,
+      539.0,
+      378.9
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Total employer contributions",
+    "rect": [
+      350.0,
+      384.1,
+      435.0,
+      397.6
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Total employer contributions",
+    "rect": [
+      450.0,
+      384.1,
+      539.0,
+      397.6
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Annual CTC",
+    "rect": [
+      350.0,
+      402.9,
+      435.0,
+      416.4
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Annual CTC",
+    "rect": [
+      450.0,
+      402.9,
+      539.0,
+      416.4
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Gross pay",
+    "rect": [
+      350.0,
+      421.6,
+      435.0,
+      435.1
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Gross pay",
+    "rect": [
+      450.0,
+      421.6,
+      539.0,
+      435.1
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Employee provident fund",
+    "rect": [
+      350.0,
+      458.9,
+      435.0,
+      472.4
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Employee provident fund",
+    "rect": [
+      450.0,
+      458.9,
+      539.0,
+      472.4
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Employee ESI",
+    "rect": [
+      350.0,
+      477.7,
+      435.0,
+      491.2
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Employee ESI",
+    "rect": [
+      450.0,
+      477.7,
+      539.0,
+      491.2
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Chennai profession tax",
+    "rect": [
+      350.0,
+      496.5,
+      435.0,
+      510.0
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Chennai profession tax",
+    "rect": [
+      450.0,
+      496.5,
+      539.0,
+      510.0
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "monthly:Net pay before TDS",
+    "rect": [
+      350.0,
+      515.2,
+      435.0,
+      528.7
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "annual:Net pay before TDS",
+    "rect": [
+      450.0,
+      515.2,
+      539.0,
+      528.7
+    ],
+    "size": 10,
+    "bold": false,
+    "align": "right"
+  },
+  {
+    "page": 2,
+    "key": "tax_summary",
+    "rect": [
+      54.0,
+      534.0,
+      550.0,
+      549.0
+    ],
+    "size": 8,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 2,
+    "key": "pf_note",
+    "rect": [
+      71.8,
+      607.0,
+      548.0,
+      634.5
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 7,
+    "key": "declaration",
+    "rect": [
+      53.8,
+      461.3,
+      550.0,
+      476.0
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 7,
+    "key": "name_line",
+    "rect": [
+      53.8,
+      747.6,
+      218.0,
+      762.0
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 8,
+    "key": "name_line",
+    "rect": [
+      53.8,
+      746.0,
+      218.0,
+      761.0
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 9,
+    "key": "acceptance",
+    "rect": [
+      53.8,
+      130.0,
+      550.0,
+      170.5
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 9,
+    "key": "joining_confirmation",
+    "rect": [
+      53.8,
+      170.8,
+      550.0,
+      184.0
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 9,
+    "key": "signature",
+    "rect": [
+      53.8,
+      184.3,
+      550.0,
+      197.5
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 9,
+    "key": "name_line",
+    "rect": [
+      53.8,
+      197.8,
+      550.0,
+      211.0
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  },
+  {
+    "page": 9,
+    "key": "notes",
+    "rect": [
+      54.0,
+      420.0,
+      550.0,
+      740.0
+    ],
+    "size": 10.5,
+    "bold": false,
+    "align": "left"
+  }
+]

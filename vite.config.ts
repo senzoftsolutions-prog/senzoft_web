@@ -14,6 +14,12 @@ export default defineConfig({
                     next()
                 })
             },
+            configurePreviewServer(server) {
+                server.middlewares.use((request, _response, next) => {
+                    if (/^\/offer-app(?:\/|\?|$)/.test(request.url ?? '')) request.url = '/offer-app.html'
+                    next()
+                })
+            },
         },
 		react(),
 		tailwindcss(),

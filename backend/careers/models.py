@@ -106,6 +106,23 @@ class Job(TimeStampedModel):
         return f"{self.public_id} {self.title}"
 
 
+class CandidateSupportRequest(TimeStampedModel):
+    class Category(models.TextChoices):
+        APPLICATION = "APPLICATION", "Job application"
+        ACCOUNT = "ACCOUNT", "Sign-in or registration"
+        PORTAL = "PORTAL", "Candidate portal"
+        OTHER = "OTHER", "Other"
+
+    email = models.EmailField()
+    category = models.CharField(max_length=16, choices=Category.choices)
+    subject = models.CharField(max_length=160)
+    reference = models.CharField(max_length=100, blank=True)
+    message = models.TextField(max_length=5000)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+
+
 class ContactEnquiry(TimeStampedModel):
     name = models.CharField(max_length=100)
     email = models.EmailField()

@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 from audit.services import write_audit
 from core.permissions import IsCandidate
 from .ai import get_ai_provider, get_speech_provider
+from .assessment import QUESTION_COUNT, assessment_questions
 from .models import IntegrityEvent, Interview, InterviewEvaluation, InterviewQuestion, InterviewResponse
 from .serializers import IntegrityEventCreateSerializer, IntegrityEventSerializer, InterviewQuestionSerializer, InterviewResponseSubmitSerializer, InterviewSessionSerializer
 from notifications.email import send_application_update, send_interview_update
@@ -86,8 +87,9 @@ class CandidateInterviewStartView(APIView):
     def post(self, request, interview_id):
         with transaction.atomic():
             interview = generics.get_object_or_404(candidate_interviews(request.user).select_for_update(), public_id=interview_id)
+            is_assessment = interview.interview_type == Interview.Type.ONLINE_ASSESSMENT
             if interview.expires_at and interview.expires_at <= timezone.now():
-                if interview.status in {Interview.Status.CREATED, Interview.Status.SCHEDULED, Interview.Status.READY}:
+                if interview.status in {Interview.Status.CREATED, Interview.Status.SCHEDULED, Interview.Status.READY} or (is_assessment and interview.status == Interview.Status.IN_PROGRESS):
                     interview.status = Interview.Status.EXPIRED
                     interview.save(update_fields=("status", "updated_at"))
                 return Response({"detail": "This interview has expired."}, status=status.HTTP_410_GONE)
@@ -106,7 +108,14 @@ class CandidateInterviewStartView(APIView):
                 interview.transition_to(Interview.Status.READY)
             if interview.status == Interview.Status.READY:
                 if request.data.get("consent") is not True:
-                    raise serializers.ValidationError({"consent": "Confirm the AI screening disclosure before starting."})
+                    raise serializers.ValidationError({"consent": "Confirm the instructions before starting."})
+                if is_assessment:
+                    if not interview.questions.exists():
+                        InterviewQuestion.objects.bulk_create(assessment_questions(interview))
+                        interview._prefetched_objects_cache = {}
+                    interview.transition_to(Interview.Status.IN_PROGRESS)
+                    write_audit(actor=request.user, action="ASSESSMENT_STARTED", entity="Interview", entity_id=interview.public_id)
+                    return Response(InterviewSessionSerializer(interview).data)
                 config = {**settings.AI_INTERVIEW_DEFAULTS, **interview.configuration}
                 if interview.interview_type == Interview.Type.AI_SCREENING:
                     config.update({"duration_minutes": 10, "camera_required": True})
@@ -159,6 +168,19 @@ class CandidateInterviewResponseView(APIView):
             question = generics.get_object_or_404(InterviewQuestion.objects.filter(interview=interview), id=submitted.validated_data["question_id"])
             if InterviewResponse.objects.filter(question_record=question).exists():
                 return Response({"detail": "This question was already answered."}, status=status.HTTP_409_CONFLICT)
+            if interview.interview_type == Interview.Type.ONLINE_ASSESSMENT:
+                if interview.expires_at and interview.expires_at <= timezone.now():
+                    return Response({"detail": "The assessment window has closed."}, status=status.HTTP_410_GONE)
+                response = InterviewResponse.objects.create(
+                    interview=interview, question_record=question, question=question.question,
+                    transcript=submitted.validated_data["transcript"],
+                )
+                next_question = interview.questions.filter(response__isnull=True).first()
+                return Response({
+                    "response_id": response.id,
+                    "evaluation_recorded": False,
+                    "next_question": InterviewQuestionSerializer(next_question).data if next_question else None,
+                }, status=status.HTTP_201_CREATED)
             transcript = get_speech_provider().transcribe({"transcript": submitted.validated_data["transcript"]})
             if not transcript:
                 raise serializers.ValidationError({"transcript": "A transcript is required."})
@@ -239,6 +261,15 @@ class CandidateInterviewCompleteView(APIView):
                 return Response(InterviewSessionSerializer(interview).data)
             if interview.status != Interview.Status.IN_PROGRESS:
                 return Response({"detail": "Interview is not in progress."}, status=status.HTTP_409_CONFLICT)
+            if interview.interview_type == Interview.Type.ONLINE_ASSESSMENT:
+                if interview.expires_at and interview.expires_at <= timezone.now():
+                    return Response({"detail": "The assessment window has closed."}, status=status.HTTP_410_GONE)
+                if interview.responses.count() != QUESTION_COUNT:
+                    return Response({"detail": f"Answer all {QUESTION_COUNT} questions before submitting."}, status=status.HTTP_409_CONFLICT)
+                interview.final_result = {"requires_human_review": True, "answers_submitted": QUESTION_COUNT}
+                interview.transition_to(Interview.Status.COMPLETED)
+                write_audit(actor=request.user, action="ASSESSMENT_COMPLETED", entity="Interview", entity_id=interview.public_id)
+                return Response(InterviewSessionSerializer(interview).data)
             time_expired = screening_time_expired(interview)
             responses = list(interview.responses.all())
             scored_responses = [response for response in responses if not response.evaluation.get("screening_gate")]

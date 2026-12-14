@@ -19,6 +19,7 @@
 .offer-pay-table thead, .offer-pay-table tbody tr:last-child { background: #fff3e9; font-weight: 700; }
 .offer-policy-page { margin: 0 0 1rem; background: white; }
 .offer-policy-page img { display: block; width: 100%; height: auto; }
+.offer-pdf-preview { display: block; width: 100%; height: clamp(28rem, 78vh, 65rem); border: 1px solid #dae1eb; background: white; }
 .offer-salary-note { font-size: .83em; color: #394a60; }
 .offer-notes { white-space: pre-wrap; }
 .offer-button { color: white; background: #a33b05; border: 1px solid #a33b05; border-radius: .55rem; min-height: 44px; padding: .55rem .9rem; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
@@ -35,3 +36,6 @@
   .offer-paper:last-child { break-after: auto; }
   .offer-pay-table { font-size: 9pt; }
 }
+.hr-candidate-form { display: grid; gap: 16px; max-width: 600px; margin: 24px 0; }
+.hr-candidate-form label { display: grid; gap: 6px; }
+.hr-candidate-form input:not([type=checkbox]), .hr-candidate-form select { padding: 10px; border: 1px solid #bcc7d5; border-radius: 6px; }

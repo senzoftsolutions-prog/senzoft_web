@@ -46,6 +46,8 @@ export default function AdminApp() {
     <Route path="interviews" element={gate(<AdminResourceListPage resource="interviews" />)} /><Route path="interviews/:id" element={gate(<AdminResourceDetailPage resource="interviews" />)} />
     <Route path="contact-enquiries" element={gate(<AdminResourceListPage resource="contact-enquiries" />)} />
     <Route path="contact-enquiries/:id" element={gate(<AdminResourceDetailPage resource="contact-enquiries" />)} />
+    <Route path="candidate-support" element={gate(<AdminResourceListPage resource="candidate-support" />)} />
+    <Route path="candidate-support/:id" element={gate(<AdminResourceDetailPage resource="candidate-support" />)} />
     <Route path="documents" element={gate(<AdminResourceListPage resource="documents" />)} />
     <Route path="documents/:id" element={gate(<AdminResourceDetailPage resource="documents" />)} />
     <Route path="blog" element={gate(<AdminBlogPage />)} /><Route path="blog/new" element={gate(<AdminBlogFormPage />)} /><Route path="blog/:id" element={gate(<AdminBlogFormPage />)} />

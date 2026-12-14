@@ -99,6 +99,7 @@ export function PublicJobOpeningsPage() {
     ordering: initial.get("ordering") || "-published_at",
   });
   const [page, setPage] = useState(Number(initial.get("page")) || 1);
+  const [retryCount, setRetryCount] = useState(0);
   const [data, setData] = useState<Paginated<ApiJob> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -132,7 +133,7 @@ export function PublicJobOpeningsPage() {
         ),
       )
       .finally(() => setLoading(false));
-  }, [debounced, filters, page]);
+  }, [debounced, filters, page, retryCount]);
   const setFilter = (key: keyof typeof filters, value: string) => {
     setFilters((current) => ({ ...current, [key]: value }));
     setPage(1);
@@ -234,7 +235,7 @@ export function PublicJobOpeningsPage() {
           ) : error ? (
             <div className="career-api-state error">
               <p>{error}</p>
-              <button onClick={() => setPage((value) => value)}>Retry</button>
+              <button onClick={() => setRetryCount((value) => value + 1)}>Retry</button>
             </div>
           ) : !data?.results.length ? (
             <div className="career-api-state">
@@ -642,6 +643,7 @@ export function PublicJobApplyPage() {
     event.preventDefault();
     if (saving) return;
     const values = new FormData(event.currentTarget);
+    const resume = values.get("resume_file");
     setSaving(true); setError("");
     try {
       const result = await submitPublicApplication({
@@ -655,6 +657,7 @@ export function PublicJobApplyPage() {
         current_role: String(values.get("current_role") || ""),
         current_company: String(values.get("current_company") || ""),
         resume_url: String(values.get("resume_url") || ""),
+        resume_file: resume instanceof File && resume.name ? resume : null,
         website: String(values.get("website") || ""),
       });
       setApplicationId(result.id);
@@ -662,7 +665,7 @@ export function PublicJobApplyPage() {
       setError(reason instanceof Error ? reason.message : "Your application could not be submitted.");
     } finally { setSaving(false); }
   };
-  if (loading) return <div className="career-api-state">Loading position?</div>;
+  if (loading) return <div className="career-api-state">Loading position…</div>;
   if (!job) return <div className="career-api-state error"><h1>Position unavailable</h1><p>{error || "This job is no longer accepting applications."}</p><Link to="/careers/openings">View open positions</Link></div>;
   if (job.source !== "HRMS") {
     const destination = tokenStore.access() ? `/candidate/apply/${job.id}` : "/candidate/login";
@@ -671,19 +674,19 @@ export function PublicJobApplyPage() {
   }
   return <main className="career-detail-main"><div className="container-shell max-w-3xl py-12"><Seo title={`Apply: ${job.title} | SENZOFT Careers`} description={`Apply for ${job.title} at SENZOFT.`} />
     <Link to={`/careers/openings/${job.id}`} className="inline-flex items-center gap-2"><ArrowLeft /> Back to job</Link>
-    <h1 className="mt-8 text-4xl font-bold">Apply for {job.title}</h1><p className="mt-3 text-brand-muted">Your application will be recorded in SENZOFT HRMS.</p>
+    <h1 className="mt-8 text-4xl font-bold">Apply for {job.title}</h1><p className="mt-3 text-brand-muted">Your application will be recorded in SENZOFT HRMS.</p><Link className="mt-3 inline-block underline" to={`/candidate/help?category=APPLICATION&reference=${encodeURIComponent(job.id)}`}>Get help applying</Link>
     {applicationId ? <section className="career-api-state mt-8"><h2>Application submitted</h2><p>Your application reference is {applicationId}. The recruitment team will contact you by email.</p><Link to="/careers/openings">Browse other positions</Link></section> : <form onSubmit={(event) => void submit(event)} className="career-info-card mt-8 grid gap-5">
       <label className="font-bold">Full name<input name="candidate_name" required minLength={2} maxLength={200} autoComplete="name" className="field mt-2 w-full" /></label>
-      <div className="grid gap-5 sm:grid-cols-2"><label className="font-bold">Email<input name="candidate_email" required type="email" maxLength={254} autoComplete="email" className="field mt-2 w-full" /></label><label className="font-bold">Phone<input name="candidate_phone" type="tel" maxLength={32} autoComplete="tel" className="field mt-2 w-full" /></label></div>
+      <div className="grid gap-5 sm:grid-cols-2"><label className="font-bold">Email<input name="candidate_email" required type="email" maxLength={254} autoComplete="email" className="field mt-2 w-full" /></label><label className="font-bold">Phone<input name="candidate_phone" type="tel" maxLength={20} autoComplete="tel" className="field mt-2 w-full" /></label></div>
       <div className="grid gap-5 sm:grid-cols-2"><label className="font-bold">Current role<input name="current_role" maxLength={200} className="field mt-2 w-full" /></label><label className="font-bold">Current company<input name="current_company" maxLength={200} className="field mt-2 w-full" /></label></div>
       <label className="font-bold">LinkedIn profile<input name="linkedin_url" type="url" maxLength={500} className="field mt-2 w-full" /></label>
       <label className="font-bold">Portfolio or website<input name="portfolio_url" type="url" maxLength={500} className="field mt-2 w-full" /></label>
-      <label className="font-bold">Resume or CV (optional)<input name="resume_file" type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="field mt-2 w-full" /><span className="mt-2 block text-xs font-normal text-brand-muted">PDF or Word document, up to 10 MB. You can also provide an accessible link below.</span></label>
+      <label className="font-bold">Resume or CV (optional)<input name="resume_file" type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="field mt-2 w-full" /><span className="mt-2 block text-xs font-normal text-brand-muted">PDF or Word document, up to 3 MB. You can also provide an accessible link below.</span></label>
       <label className="font-bold">Resume link (optional)<input name="resume_url" type="url" maxLength={500} className="field mt-2 w-full" placeholder="https://..." /></label>
       <label className="font-bold">Cover note<textarea name="cover_letter" rows={5} maxLength={5000} className="field mt-2 w-full" /></label>
       <label className="hidden" aria-hidden="true">Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
       {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
-      <button type="submit" disabled={saving} className="btn btn-primary justify-self-start">{saving ? "Submitting?" : "Submit application"} <ArrowRight size={17} /></button>
+      <button type="submit" disabled={saving} className="btn btn-primary justify-self-start">{saving ? "Submitting…" : "Submit application"} <ArrowRight size={17} /></button>
     </form>}
   </div></main>;
 }

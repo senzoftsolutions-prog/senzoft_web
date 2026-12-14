@@ -6,11 +6,12 @@ type FileLink = { download_url: string; download_mode?: string; file_name?: stri
 type FilePreview = { url: string; name: string; image: boolean; temporary: boolean };
 const previewTypes = new Set(["application/pdf", "image/jpeg", "image/png"]);
 
-export function PrivateFileActions({ load, buttonClass, mimeType, disabled = false }: {
+export function PrivateFileActions({ load, buttonClass, mimeType, disabled = false, previewLabel = "View file" }: {
   load: (preview: boolean) => Promise<FileLink>;
   buttonClass: string;
   mimeType?: string;
   disabled?: boolean;
+  previewLabel?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -73,7 +74,7 @@ export function PrivateFileActions({ load, buttonClass, mimeType, disabled = fal
 
   return (
     <div className="private-file-actions">
-      {canPreview && <button type="button" className={buttonClass} disabled={busy || disabled} onClick={() => void openFile(true)}><Eye /> View file</button>}
+      {canPreview && <button type="button" className={buttonClass} disabled={busy || disabled} onClick={() => void openFile(true)}><Eye /> {previewLabel}</button>}
       <button type="button" className={buttonClass} disabled={busy || disabled} onClick={() => void openFile(false)}><Download /> Download</button>
       {busy && <span role="status">Opening file...</span>}
       {error && <span role="alert">{error}</span>}

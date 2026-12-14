@@ -107,6 +107,18 @@
 .admin-definition div { min-width: 0; padding: .9rem 0; border-bottom: 1px solid #edf0f4; }
 .admin-definition dt { color: #747e91; font-size: .7rem; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; }
 .admin-definition dd { overflow-wrap: anywhere; margin: .3rem 0 0; line-height: 1.55; }
+.admin-candidate-review-header .admin-kicker { display: flex; align-items: center; gap: .35rem; }
+.admin-candidate-review-header h2 { margin: .3rem 0; }
+.admin-candidate-review-header p { margin: 0; color: #53657a; }
+.admin-candidate-review-fields { gap: .55rem; }
+.admin-candidate-review-fields > div,
+.admin-candidate-review-results,
+.admin-candidate-review-summary { border: 1px solid #d4e2f1; border-radius: .45rem; background: #f5f8fc; padding: .65rem .8rem; }
+.admin-candidate-review-results { margin-top: .8rem; }
+.admin-candidate-review-results h3 { margin: 0 0 .5rem; font-size: .8rem; }
+.admin-candidate-review-results .admin-btn { border-radius: 999px; }
+.admin-candidate-review-controls { display: flex; flex-wrap: wrap; gap: .85rem; align-items: end; justify-content: space-between; margin-top: .85rem; }
+.admin-candidate-review-summary { margin: .85rem 0 0; white-space: pre-wrap; }
 .admin-subheading { margin: 1.5rem 0 .75rem; font-size: .9rem; }
 .admin-action-grid, .admin-tags { display: flex; flex-wrap: wrap; gap: .55rem; }
 .admin-quick-results { margin-top: 1.25rem; padding: 1rem; background: #f5f9ff; border: 1px solid #d5e5f8; border-radius: .9rem; }

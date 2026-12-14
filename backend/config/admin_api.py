@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from accounts.models import User
 from accounts.serializers import AdminUserSerializer, UserRoleSerializer, UserStatusSerializer
-from applications.models import Application, ApplicationAttachment, BackgroundVerification, Document, Interview, InterviewResponse, Joining, Offer
+from applications.models import Application, ApplicationAttachment, BackgroundVerification, Document, Interview, InterviewResponse, Joining, Offer, OfferRevision
 from applications.serializers import ApplicationAdminSerializer, ApplicationAttachmentSerializer, BackgroundVerificationAdminSerializer, DocumentAdminSerializer, InterviewAdminSerializer, InterviewAdminSummarySerializer, InterviewScheduleSerializer, JoiningAdminSerializer, OfferAdminSerializer, TransitionSerializer, with_application_details
 from applications.storage import private_document_access
 from applications.offer_terms import OfferTermsSerializer, build_offer
@@ -189,6 +189,8 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         submitted = InterviewScheduleSerializer(data=request.data)
         submitted.is_valid(raise_exception=True)
         interview_type = submitted.validated_data["interview_type"]
+        is_assessment = interview_type == Interview.Type.ONLINE_ASSESSMENT
+        shortlist_status = submitted.validated_data.get("shortlist_status")
         target_status = (
             Application.Status.AI_INTERVIEW_INVITED
             if interview_type == Interview.Type.AI_SCREENING
@@ -202,12 +204,17 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
             Interview.Status.SCHEDULED,
             Interview.Status.IN_PROGRESS,
         }
-        if application.interviews.filter(interview_type=interview_type, status__in=active_statuses).exists():
-            raise serializers.ValidationError({"interview_type": "An active interview of this type already exists."})
-        round_number = application.interviews.exclude(interview_type=Interview.Type.AI_SCREENING).count() + 1 if interview_type != Interview.Type.AI_SCREENING else 1
         status_changed = False
         try:
             with transaction.atomic():
+                application = Application.objects.select_for_update().get(pk=application.pk)
+                if application.interviews.filter(interview_type=interview_type, status__in=active_statuses).exists():
+                    raise serializers.ValidationError({"interview_type": "An active interview of this type already exists."})
+                round_number = application.interviews.exclude(
+                    interview_type__in=(Interview.Type.AI_SCREENING, Interview.Type.ONLINE_ASSESSMENT)
+                ).count() + 1 if interview_type != Interview.Type.AI_SCREENING else 1
+                if shortlist_status and application.current_status not in (shortlist_status, target_status):
+                    application.transition_to(shortlist_status, request.user, "Shortlisted when the interview was scheduled.", allow_any=True)
                 if application.current_status != target_status:
                     application.transition_to(
                         target_status,
@@ -218,7 +225,7 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
                     status_changed = True
                 scheduled_at = submitted.validated_data["scheduled_at"]
                 expires_at = submitted.validated_data.get("expires_at")
-                if interview_type == Interview.Type.AI_SCREENING and not expires_at:
+                if (is_assessment or interview_type == Interview.Type.AI_SCREENING) and not expires_at:
                     expires_at = scheduled_at + timedelta(days=settings.AI_INTERVIEW_EXPIRY_DAYS)
                 configuration = {
                     "round": round_number,
@@ -229,7 +236,16 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
                     "contact_person": submitted.validated_data.get("contact_person", ""),
                     "contact_phone": submitted.validated_data.get("contact_phone", ""),
                 }
-                if interview_type == Interview.Type.AI_SCREENING:
+                if is_assessment:
+                    from applications.assessment import QUESTION_COUNT, assessment_level
+
+                    configuration = {
+                        "level": assessment_level(application.job),
+                        "question_count": QUESTION_COUNT,
+                        "interview_format": "ONLINE",
+                        "human_review_required": True,
+                    }
+                elif interview_type == Interview.Type.AI_SCREENING:
                     configuration = {
                         "round": 1,
                         "stage": "FIRST_ROUND_PRE_SCREENING",
@@ -237,8 +253,6 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
                         "camera_required": True,
                         "duration_minutes": 10,
                     }
-                elif submitted.validated_data.get("meeting_link"):
-                    configuration = {"meeting_link": submitted.validated_data["meeting_link"]}
                 interview = Interview.objects.create(
                     application=application,
                     interview_type=interview_type,
@@ -257,14 +271,14 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
             entity_id=interview.public_id,
             metadata={"application_id": application.public_id, "type": interview_type},
         )
-        if status_changed:
+        if status_changed and not shortlist_status and not is_assessment:
             send_application_update(
                 application=application,
                 status_label=application.get_current_status_display(),
                 reason=f"Your {interview.get_interview_type_display()} interview has been scheduled. See the interview details in the accompanying message and your candidate account.",
             )
-        send_interview_update(interview=interview)
-        return Response(InterviewAdminSerializer(interview).data, status=201)
+        email_sent = bool(send_interview_update(interview=interview))
+        return Response({**InterviewAdminSerializer(interview).data, "email_sent": email_sent}, status=201)
 
     @action(detail=True, methods=("get",), url_path="resume-download")
     def resume_download(self, request, public_id=None):
@@ -290,60 +304,137 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         )
         return Response(access)
 
-    def validate_offer_documents(self, application):
-        if Offer.objects.filter(application=application).exists():
+    def validate_offer_available(self, application, revision=None):
+        if revision is not None:
+            current = Offer.objects.filter(application=application, status__in=[Offer.Status.ISSUED, Offer.Status.VIEWED]).first()
+            if not current or not current.letter_terms or current.letter_terms.get("revision", 1) != revision:
+                raise serializers.ValidationError({"offer": "This offer changed or is already signed. Reload it before revising."})
+            return
+        if Offer.objects.filter(application=application).exclude(status=Offer.Status.DRAFT).exists():
             raise serializers.ValidationError({"offer": "An offer already exists for this application."})
-        application_documents = Document.objects.filter(application=application)
-        if not application_documents.exists() or application_documents.exclude(upload_status=Document.UploadStatus.REVIEWED).exists():
-            raise serializers.ValidationError({"documents": "Review all uploaded application documents before issuing an offer."})
+    def offer_review_message(self, application):
+        if application.current_status == Application.Status.BACKGROUND_VERIFICATION:
+            return "Complete background verification before releasing this offer."
+        if application.current_status not in (Application.Status.SELECTED, Application.Status.DOCUMENTS_REQUESTED,
+                                               Application.Status.DOCUMENTS_SUBMITTED, Application.Status.BGV_COMPLETED,
+                                               Application.Status.OFFER_ISSUED):
+            return f"Application stage: {application.get_current_status_display()}. Select the candidate and review their uploaded documents before sending."
+        statuses = list(Document.objects.filter(application=application).exclude(document_type=Document.Type.RESUME).values_list("upload_status", flat=True))
+        if not statuses or application.current_status == Application.Status.DOCUMENTS_REQUESTED:
+            return "Upload and review the application documents before sending this offer."
+        if Document.UploadStatus.REJECTED in statuses:
+            return "Resolve rejected application documents before sending this offer."
+        if Document.UploadStatus.PENDING in statuses:
+            return "Complete pending uploads and review the application documents before sending this offer."
+        if any(status != Document.UploadStatus.REVIEWED for status in statuses):
+            return "Review all uploaded application documents before sending this offer."
+        return ""
 
     @action(detail=True, methods=("post",), url_path="preview-offer")
     def preview_offer(self, request, public_id=None):
         application = self.get_object()
-        self.validate_offer_documents(application)
+        self.validate_offer_available(application, request.data.get("revise_version"))
         serializer = OfferTermsSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         letter, _ = build_offer(serializer.validated_data)
+        letter.update(email=application.candidate.email, phone=application.candidate.phone)
+        review_message = self.offer_review_message(application)
+        if review_message:
+            letter["review_message"] = review_message
         return Response(letter)
+
+    @action(detail=True, methods=("post",), url_path="save-offer")
+    @transaction.atomic
+    def save_offer(self, request, public_id=None):
+        application = Application.objects.select_for_update().get(pk=self.get_object().pk)
+        offer = self.store_offer(application, request, draft=True)
+        return Response(OfferAdminSerializer(offer).data)
+
+    @action(detail=True, methods=("post",), url_path="revise-offer")
+    def revise_offer(self, request, public_id=None):
+        version = serializers.IntegerField(min_value=1).run_validation(request.data.get("revise_version"))
+        with transaction.atomic():
+            application = Application.objects.select_for_update().get(pk=self.get_object().pk)
+            offer = self.store_offer(application, request, revision=version)
+        if request.data.get("notify") is True:
+            return self.notify_offer(offer)
+        return Response(OfferAdminSerializer(offer).data)
 
     @action(detail=True, methods=("post",), url_path="issue-offer")
     def issue_offer(self, request, public_id=None):
         with transaction.atomic():
             application = Application.objects.select_for_update().get(pk=self.get_object().pk)
-            offer = self.create_issued_offer(application, request)
+            offer = self.store_offer(application, request)
+        return self.notify_offer(offer)
+
+    def notify_offer(self, offer):
         try:
             delivered = bool(send_offer_notice(offer=offer))
         except Exception:
             delivered = False
         return Response({**OfferAdminSerializer(offer).data, "email_sent": delivered}, status=201)
 
-    def create_issued_offer(self, application, request):
-        self.validate_offer_documents(application)
+    def store_offer(self, application, request, *, draft=False, revision=None):
+        self.validate_offer_available(application, revision)
+        if not draft:
+            review_message = self.offer_review_message(application)
+            if review_message:
+                raise serializers.ValidationError({"documents": review_message})
         details = str(request.data.get("offer_details", "")).strip()
         letter = {}
         joining_date = None
         issued_at = timezone.now()
         expires_at = issued_at + timedelta(days=15)
-        if "letter_terms" in request.data:
-            serializer = OfferTermsSerializer(data=request.data["letter_terms"])
+        terms = request.data.get("letter_terms")
+        if "saved_offer_id" in request.data and not draft and revision is None:
+            saved = Offer.objects.select_for_update().filter(
+                application=application, public_id=request.data["saved_offer_id"], status=Offer.Status.DRAFT,
+            ).first()
+            if not saved or saved.letter_terms != terms:
+                raise serializers.ValidationError({"offer": "This draft changed. Refresh Created Offers and review it before sending."})
+            terms = saved.letter_terms
+        if terms is not None:
+            serializer = OfferTermsSerializer(data=terms)
             serializer.is_valid(raise_exception=True)
             letter, expires_at = build_offer(serializer.validated_data, issued_at)
+            letter.update(email=application.candidate.email, phone=application.candidate.phone)
+            from applications.offer_document import render_offer_pdf
+            render_offer_pdf(letter)
             joining_date = serializer.validated_data["joining_date"]
             details = "Your employment offer is available in your candidate portal. Sign in to review the letter, compensation and annexures."
         if not details:
             raise serializers.ValidationError({"offer_details": "Add the offer details before issuing."})
-        offer = Offer.objects.create(
-            candidate=application.candidate,
-            application=application,
-            status=Offer.Status.ISSUED,
-            issued_at=issued_at,
-            expires_at=expires_at,
-            joining_date=joining_date,
-            offer_details=details,
-            letter_terms=letter,
-            created_by=request.user,
-            updated_by=request.user,
-        )
+        if (draft or revision is not None) and not letter:
+            raise serializers.ValidationError({"letter_terms": "Provide a complete offer letter."})
+        offer = Offer.objects.select_for_update().filter(application=application).first()
+        if offer is None:
+            offer = Offer(application=application, candidate=application.candidate, created_by=request.user)
+        elif revision is not None:
+            if offer.status not in (Offer.Status.ISSUED, Offer.Status.VIEWED) or offer.letter_terms.get("revision", 1) != revision:
+                raise serializers.ValidationError({"offer": "Reload this offer before revising."})
+            OfferRevision.objects.create(offer=offer, revision=revision, letter_terms=offer.letter_terms,
+                                         issued_at=offer.issued_at, archived_by=request.user)
+            letter["revision"] = revision + 1
+        elif offer.status != Offer.Status.DRAFT:
+            raise serializers.ValidationError({"offer": "This offer has already been issued."})
+        if not letter and offer.letter_terms:
+            raise serializers.ValidationError({"letter_terms": "Complete the letter before saving or sending."})
+        offer.updated_by = request.user
+        offer.joining_date = joining_date
+        offer.offer_details = details
+        offer.letter_terms = letter
+        offer.status = Offer.Status.DRAFT if draft else Offer.Status.ISSUED
+        offer.issued_at = None if draft else issued_at
+        offer.expires_at = None if draft else expires_at
+        offer.save()
+        if draft:
+            write_audit(actor=request.user, action="OFFER_DRAFT_SAVED", entity="Offer",
+                        entity_id=offer.public_id, metadata={"application_id": application.public_id})
+            return offer
+        if revision:
+            write_audit(actor=request.user, action="OFFER_REVISED", entity="Offer", entity_id=offer.public_id,
+                        metadata={"revision": revision + 1})
+            return offer
         if application.current_status != Application.Status.OFFER_ISSUED and Application.Status.OFFER_ISSUED in Application.TRANSITIONS.get(application.current_status, set()):
             application.transition_to(Application.Status.OFFER_ISSUED, request.user, "Offer issued after document review.")
         write_audit(actor=request.user, action="OFFER_ISSUED", entity="Offer", entity_id=offer.public_id, metadata={"application_id": application.public_id, "expires_at": offer.expires_at.isoformat()})
@@ -492,12 +583,23 @@ class BGVAdminViewSet(ProtectedModelViewSet):
 
 
 class OfferAdminViewSet(ProtectedModelViewSet):
-    queryset = Offer.objects.select_related("candidate", "application__job").all().order_by("-created_at")
+    queryset = Offer.objects.select_related("candidate", "application__job", "signed_scan").defer("signed_scan__pdf").order_by("-created_at")
     serializer_class = OfferAdminSerializer
     allowed_roles = HR_ROLES
     filterset_fields = ("status", "candidate__public_id", "application__public_id")
     search_fields = ("public_id", "candidate__name", "application__job__title")
     ordering_fields = ("created_at", "issued_at", "expires_at", "joining_date")
+
+    @action(detail=True, methods=("post",), url_path="send-notice")
+    def send_notice(self, request, public_id=None):
+        offer = self.get_object()
+        if offer.status not in (Offer.Status.ISSUED, Offer.Status.VIEWED) or (offer.expires_at and offer.expires_at <= timezone.now()):
+            raise serializers.ValidationError({"offer": "Only active released offers can be emailed."})
+        try:
+            sent = bool(send_offer_notice(offer=offer))
+        except Exception:
+            sent = False
+        return Response({"email_sent": sent})
 
 
 class JoiningAdminViewSet(ProtectedModelViewSet):

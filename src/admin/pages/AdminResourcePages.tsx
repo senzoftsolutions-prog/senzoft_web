@@ -19,6 +19,19 @@ const definitions: Record<
     detail?: boolean;
   }
 > = {
+  "candidate-support": {
+    title: "Candidate support",
+    kicker: "Recruitment",
+    description: "Review issues candidates report while applying or using the portal.",
+    detail: true,
+    columns: [
+      { key: "created_at", title: "Received", render: (row) => formatDate(row.created_at as string) },
+      { key: "subject", title: "Subject" },
+      { key: "category_label", title: "Topic" },
+      { key: "email", title: "Reply email" },
+      { key: "reference", title: "Job or application reference" },
+    ],
+  },
   "contact-enquiries": {
     title: "Contact enquiries",
     kicker: "Website inbox",
@@ -173,6 +186,7 @@ type InterviewResponseRow = {
 };
 
 function InterviewReview({ row }: { row: Row }) {
+  const isAssessment = row.interview_type === "ONLINE_ASSESSMENT";
   const evaluation = (row.evaluation_summary || {}) as Record<string, unknown>;
   const result = (evaluation.structured_result ||
     row.final_result ||
@@ -195,11 +209,11 @@ function InterviewReview({ row }: { row: Row }) {
         <div className="admin-card-header">
           <div>
             <span className="admin-kicker">Human review required</span>
-            <h2>First-round screening summary</h2>
+            <h2>{isAssessment ? "Online assessment" : "First-round screening summary"}</h2>
           </div>
           <StatusBadge value={String(row.status ?? "")} />
         </div>
-        <div className="admin-score-grid">
+        {!isAssessment && <div className="admin-score-grid">
           {scores.map(([name, value]) => (
             <div key={String(name)}>
               <span>{name}</span>
@@ -208,7 +222,7 @@ function InterviewReview({ row }: { row: Row }) {
               </strong>
             </div>
           ))}
-        </div>
+        </div>}
         <dl className="admin-definition">
           <div>
             <dt>Candidate</dt>
@@ -226,7 +240,7 @@ function InterviewReview({ row }: { row: Row }) {
             <dt>Recommendation</dt>
             <dd>{show(result.decision || "HUMAN_REVIEW_REQUIRED")}</dd>
           </div>
-          <div className="admin-field-wide">
+          {!isAssessment && <div className="admin-field-wide">
             <dt>AI summary</dt>
             <dd>
               {show(
@@ -234,7 +248,7 @@ function InterviewReview({ row }: { row: Row }) {
                   "Complete the interview to generate a summary.",
               )}
             </dd>
-          </div>
+          </div>}
         </dl>
       </section>
       <section className="admin-card admin-card-full">
@@ -247,7 +261,7 @@ function InterviewReview({ row }: { row: Row }) {
             responses.map((response, index) => (
               <article key={response.id}>
                 <span>
-                  Question {index + 1} · Score {response.score ?? "—"}/10
+                  Question {index + 1}{!isAssessment && ` · Score ${response.score ?? "—"}/10`}
                 </span>
                 <h3>{response.question}</h3>
                 <blockquote>{response.transcript}</blockquote>
@@ -419,7 +433,7 @@ export function AdminResourceDetailPage({
             ← {definition.title}
           </Link>
           <span className="admin-kicker">{definition.kicker}</span>
-          <h1>{row ? show(row.candidate_name ?? row.name ?? row.id) : definition.title}</h1>
+          <h1>{row ? show(resource === "candidate-support" ? row.subject : row.candidate_name ?? row.name ?? row.id) : definition.title}</h1>
           <p>{id}</p>
         </div>
         {row?.status && <StatusBadge value={row.status} />}
@@ -427,6 +441,16 @@ export function AdminResourceDetailPage({
       <AdminState loading={loading} error={error} empty={!row} onRetry={load}>
         {row && resource === "interviews" ? (
           <InterviewReview row={row} />
+        ) : row && resource === "candidate-support" ? (
+          <section className="admin-card">
+            <dl className="admin-definition">
+              <div><dt>Received</dt><dd>{formatDate(row.created_at as string)}</dd></div>
+              <div><dt>Topic</dt><dd>{String(row.category_label)}</dd></div>
+              <div><dt>Reply email</dt><dd><a href={`mailto:${String(row.email)}`}>{String(row.email)}</a></dd></div>
+              {Boolean(row.reference) && <div><dt>Job or application reference</dt><dd>{String(row.reference)}</dd></div>}
+              <div><dt>Message</dt><dd className="admin-enquiry-message">{String(row.message)}</dd></div>
+            </dl>
+          </section>
         ) : row ? (
           <section className="admin-card">
             {resource === "documents" && row.upload_status !== "PENDING" && <PrivateFileActions load={(preview) => getAdminAction<{ download_url: string }>("documents", row.id, "download", preview)} buttonClass="admin-btn admin-btn-secondary" mimeType={String(row.mime_type ?? "")} />}

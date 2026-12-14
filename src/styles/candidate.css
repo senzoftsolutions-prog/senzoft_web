@@ -283,6 +283,7 @@
 }
 .candidate-form input,
 .candidate-form textarea,
+.candidate-help-form select,
 .candidate-auth-form input {
   width: 100%;
   padding: 12px 14px;
@@ -292,6 +293,7 @@
 }
 .candidate-form input:focus,
 .candidate-form textarea:focus,
+.candidate-help-form select:focus,
 .candidate-auth-form input:focus {
   outline: 3px solid rgba(243, 111, 33, 0.22);
   border-color: var(--candidate-orange);
@@ -4100,3 +4102,64 @@
   .candidate-interview-actions { align-self: stretch; }
   .candidate-interview-actions .candidate-btn { flex: 1 1 100%; }
 }
+.candidate-offer-stage { margin-block:18px; display:grid; gap:14px; justify-items:start; overflow-wrap:anywhere; }
+.candidate-offer-stage input { max-width:100%; min-width:0; }
+.candidate-offer-actions { display:flex; gap:12px; flex-wrap:wrap; }
+.candidate-offer-actions button:disabled { opacity:.65; cursor:not-allowed; }
+.candidate-card .candidate-signature-field {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 34rem);
+  margin: 18px 0 14px;
+  font-weight: 600;
+  color: #14213a;
+}
+.candidate-signature-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 50px;
+  padding: 12px 14px;
+  border: 2px solid #8492a7;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #14213a;
+  font-size: 16px;
+  font-weight: 400;
+}
+.candidate-signature-field input::placeholder { color: #59687d; opacity: 1; }
+.candidate-signature-field input:focus {
+  background: white;
+  border-color: #c2410c;
+  outline: 3px solid #ffddc5;
+  outline-offset: 2px;
+}
+.candidate-signing-details {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  width:min(100%,34rem);
+  gap:14px;
+  margin-bottom:18px;
+}
+.candidate-signing-details .candidate-signature-field {
+  grid-template-columns:minmax(0,1fr);
+  min-width:0;
+  margin:0;
+  align-content:end;
+}
+.candidate-signing-details input[readonly] { background:#eef2f7; color:#35465c; border-color:#c1ccda; }
+@media(max-width:680px) {
+  .candidate-signing-details { grid-template-columns:minmax(0,1fr); }
+  .candidate-card .candidate-signature-field { grid-template-columns:minmax(0,1fr); min-width:0; }
+  .candidate-signing-details + .candidate-offer-actions .candidate-btn { flex:1 1 100%; }
+}
+.candidate-offer-stage.signed-upload {
+  grid-template-columns:minmax(0,1fr);
+  border:1px dashed #ed9f72;
+  border-radius:14px;
+  background:#fff9f4;
+  padding:clamp(14px,3vw,24px);
+}
+.signed-upload input[hidden] { display:none; }
+.signed-upload [role=alert] { color:#a42a13; }
+@media(max-width:520px) { .signed-upload .candidate-btn { width:100%; } }

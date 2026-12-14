@@ -1,6 +1,6 @@
 from rest_framework import serializers
 import re
-from .models import CandidateProfile, ContactEnquiry, Job
+from .models import CandidateProfile, CandidateSupportRequest, ContactEnquiry, Job
 
 
 class PublicJobSerializer(serializers.ModelSerializer):
@@ -110,6 +110,15 @@ class CandidateAdminSerializer(CandidateProfileSerializer):
             "linkedin_url", "portfolio_url", "applications_count", "latest_application_at",
             "latest_status", "created_at", "updated_at",
         )
+
+
+class CandidateSupportRequestSerializer(serializers.ModelSerializer):
+    category_label = serializers.CharField(source="get_category_display", read_only=True)
+
+    class Meta:
+        model = CandidateSupportRequest
+        fields = ("id", "created_at", "email", "category", "category_label", "subject", "reference", "message")
+        read_only_fields = ("id", "created_at")
 
 
 class ContactEnquirySerializer(serializers.ModelSerializer):

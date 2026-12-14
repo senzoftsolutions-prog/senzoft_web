@@ -174,6 +174,14 @@ class ApplicationAdminSerializer(serializers.ModelSerializer):
 
     def get_profile_snapshot(self, obj):
         snapshot = dict(obj.profile_snapshot or {})
+        candidate = obj.candidate
+        permanent_address = {
+            field: getattr(candidate, f"permanent_{field}")
+            for field in ("city", "state", "postal_code", "country")
+        }
+        permanent_address.update(line1=candidate.permanent_address_line1, line2=candidate.permanent_address_line2)
+        if any(permanent_address.values()):
+            snapshot.setdefault("permanent_address", permanent_address)
         snapshot["aadhaar_number"] = obj.candidate.aadhaar_number
         snapshot["pan_number"] = obj.candidate.pan_number
         return snapshot
@@ -192,6 +200,10 @@ class TransitionSerializer(serializers.Serializer):
 
 class InterviewScheduleSerializer(serializers.Serializer):
     interview_type = serializers.ChoiceField(choices=Interview.Type.choices)
+    shortlist_status = serializers.ChoiceField(
+        choices=(Application.Status.SHORTLISTED, Application.Status.ROUND_2_SHORTLISTED),
+        required=False,
+    )
     scheduled_at = serializers.DateTimeField()
     duration_minutes = serializers.IntegerField(required=False, default=60, min_value=15, max_value=240)
     interview_format = serializers.ChoiceField(choices=("ONLINE", "FACE_TO_FACE"), required=False, default="ONLINE")
@@ -201,9 +213,17 @@ class InterviewScheduleSerializer(serializers.Serializer):
     contact_phone = serializers.CharField(required=False, allow_blank=True, max_length=40)
     expires_at = serializers.DateTimeField(required=False, allow_null=True)
     notes = serializers.CharField(required=False, allow_blank=True, max_length=4000)
-    meeting_link = serializers.URLField(required=False, allow_blank=True, max_length=1000)
 
     def validate(self, attrs):
+        shortlist_status = attrs.get("shortlist_status")
+        shortlist_interviews = {
+            Application.Status.SHORTLISTED: {Interview.Type.TECHNICAL, Interview.Type.ONLINE_ASSESSMENT},
+            Application.Status.ROUND_2_SHORTLISTED: {Interview.Type.HR},
+        }
+        if shortlist_status and attrs["interview_type"] not in shortlist_interviews[shortlist_status]:
+            raise serializers.ValidationError({"interview_type": "Choose the interview type for this shortlist round."})
+        if attrs["interview_type"] == Interview.Type.ONLINE_ASSESSMENT and attrs["interview_format"] != "ONLINE":
+            raise serializers.ValidationError({"interview_format": "The assessment is completed online."})
         if attrs["scheduled_at"] <= timezone.now():
             raise serializers.ValidationError({"scheduled_at": "Choose a future interview time."})
         if attrs.get("expires_at") and attrs["expires_at"] <= attrs["scheduled_at"]:
@@ -328,6 +348,7 @@ class BackgroundVerificationAdminSerializer(serializers.ModelSerializer):
 
 
 class OfferAdminSerializer(serializers.ModelSerializer):
+    scan_uploaded_at = serializers.DateTimeField(source="signed_scan.created_at", read_only=True, default=None)
     id = serializers.CharField(source="public_id", read_only=True)
     candidate_id = serializers.CharField(source="candidate.public_id", read_only=True)
     candidate_name = serializers.CharField(source="candidate.name", read_only=True)
@@ -367,6 +388,7 @@ class BackgroundVerificationSerializer(serializers.ModelSerializer):
 
 
 class OfferSerializer(serializers.ModelSerializer):
+    scan_uploaded_at = serializers.DateTimeField(source="signed_scan.created_at", read_only=True, default=None)
     id = serializers.CharField(source="public_id", read_only=True)
     application_id = serializers.CharField(source="application.public_id", read_only=True)
     job_id = serializers.CharField(source="application.job.public_id", read_only=True)

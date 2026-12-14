@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, CalendarClock, ExternalLink } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, CalendarClock, ExternalLink, Files, UserRound } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { deleteAdminApplication, getAdminAction, getAdminApplicationResume, getAdminApplicationStatusDraft, getAdminRecord, getAdminResource, runAdminAction, type AdminApplication, type AdminDocument, type AdminInterview } from "../../services/api/admin";
 import { PrivateFileActions } from "../../components/ui/PrivateFileActions";
@@ -30,14 +30,18 @@ const workflowLinks: Record<string, [string, string]> = {
 const resultStatuses = [
   { value: "APPLIED", label: "New" },
   { value: "TALENT_REVIEW", label: "Reviewing" },
-  { value: "SHORTLISTED", label: "Shortlisted" },
-  { value: "ROUND_2_SHORTLISTED", label: "Second round" },
-  { value: "SELECTED", label: "Selected" },
-  { value: "ON_HOLD", label: "Hold" },
-  { value: "REJECTED", label: "Rejected" },
+  { value: "SHORTLISTED", label: "Shortlisted", quickLabel: "Resume shortlisted" },
+  { value: "ROUND_2_SHORTLISTED", label: "Second round", quickLabel: "Second round selected" },
+  { value: "SELECTED", label: "Selected", quickLabel: "Interview selected" },
+  { value: "ON_HOLD", label: "Hold", quickLabel: "Hold / next review" },
+  { value: "REJECTED", label: "Rejected", quickLabel: "Not selected" },
   { value: "JOINED", label: "Hired" },
-  { value: "CANCELLED", label: "Cancelled" },
 ];
+const quickResultStatuses = resultStatuses.slice(2);
+const shortlistInterviewTypes: Partial<Record<string, ScheduleType>> = {
+  SHORTLISTED: "TECHNICAL",
+  ROUND_2_SHORTLISTED: "HR",
+};
 
 const showSnapshotValue = (value: unknown): string => {
   if (value === null || value === undefined || value === "") return "—";
@@ -59,7 +63,7 @@ function localDateTimeMinimum() {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-type ScheduleType = "AI_SCREENING" | "TECHNICAL" | "HR" | "MANAGERIAL" | "OTHER";
+type ScheduleType = "AI_SCREENING" | "ONLINE_ASSESSMENT" | "TECHNICAL" | "HR" | "MANAGERIAL" | "OTHER";
 
 export default function AdminApplicationDetailPage() {
   const { id = "" } = useParams();
@@ -77,10 +81,14 @@ export default function AdminApplicationDetailPage() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [statusOutcome, setStatusOutcome] = useState<{ status: string; emailSent: boolean; at: string } | null>(null);
   const statusEditorRef = useRef<HTMLElement>(null);
+  const interviewPlanningRef = useRef<HTMLElement>(null);
+  const [documentsOpen, setDocumentsOpen] = useState(() => window.location.hash === "#application-documents");
   const [interviewType, setInterviewType] = useState<ScheduleType>("AI_SCREENING");
   const [scheduledAt, setScheduledAt] = useState("");
   const [scheduleNote, setScheduleNote] = useState("");
   const [scheduling, setScheduling] = useState(false);
+  const [scheduleError, setScheduleError] = useState("");
+  const [scheduleOutcome, setScheduleOutcome] = useState<{ emailSent: boolean; isAssessment: boolean } | null>(null);
   const [interviews, setInterviews] = useState<AdminInterview[]>([]);
   const [interviewFormat, setInterviewFormat] = useState<"ONLINE" | "FACE_TO_FACE">("ONLINE");
   const [durationMinutes, setDurationMinutes] = useState(60);
@@ -91,7 +99,7 @@ export default function AdminApplicationDetailPage() {
   const [documents, setDocuments] = useState<AdminDocument[]>([]);
   const [hasOffer, setHasOffer] = useState(false);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -113,12 +121,17 @@ export default function AdminApplicationDetailPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [id]);
 
-  useEffect(() => { void load(); }, [id]);
+  useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
     if (!next) return;
+    if (shortlistInterviewTypes[next]) {
+      interviewPlanningRef.current?.focus({ preventScroll: true });
+      interviewPlanningRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     let active = true;
     statusEditorRef.current?.focus({ preventScroll: true });
     statusEditorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -132,21 +145,27 @@ export default function AdminApplicationDetailPage() {
   }, [id, next]);
 
   function selectStatus(status: string) {
-    if (updatingStatus) return;
+    if (updatingStatus || scheduling) return;
+    const scheduleType = shortlistInterviewTypes[status];
     if (status === next) {
-      statusEditorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      (scheduleType ? interviewPlanningRef : statusEditorRef).current?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
     setStatusOutcome(null);
     setDraftError("");
     setStatusMessage("");
-    setLoadingDraft(true);
+    setLoadingDraft(!scheduleType);
     setNext(status);
+    if (scheduleType) {
+      setInterviewType(scheduleType);
+      setScheduleError("");
+      setScheduleOutcome(null);
+    }
   }
 
   async function updateStatus(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!next || !statusMessage.trim() || updatingStatus || loadingDraft) return;
+    if (!next || shortlistInterviewTypes[next] || !statusMessage.trim() || updatingStatus || loadingDraft || scheduling) return;
     setUpdatingStatus(true);
     setDraftError("");
     try {
@@ -156,8 +175,6 @@ export default function AdminApplicationDetailPage() {
       setItem(updated);
       setStatusOutcome({ status: updated.current_status, emailSent: updated.email_sent, at: updated.status_changed_at });
       setNext(null);
-      if (next === "SHORTLISTED") setInterviewType("TECHNICAL");
-      if (next === "ROUND_2_SHORTLISTED") setInterviewType("HR");
     } catch (reason) {
       setDraftError(reason instanceof Error ? reason.message : "Unable to update this application.");
     } finally {
@@ -171,29 +188,37 @@ export default function AdminApplicationDetailPage() {
 
   const recommended = item && recommendedTransitions[item.current_status];
   const workflowLink = item && workflowLinks[item.current_status];
+  const shortlistPending = Boolean(next && shortlistInterviewTypes[next]);
+  const isAssessment = interviewType === "ONLINE_ASSESSMENT";
+  const isSelfGuided = isAssessment || interviewType === "AI_SCREENING";
 
-  const scheduleInterview = async () => {
-    if (!scheduledAt || scheduling) return;
+  const scheduleInterview = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!scheduledAt || scheduling || updatingStatus) return;
     setScheduling(true);
-    setActionError("");
+    setScheduleError("");
+    setScheduleOutcome(null);
     try {
-      await runAdminAction("applications", id, "schedule-interview", {
+      const interview = await runAdminAction<AdminInterview & { email_sent: boolean }>("applications", id, "schedule-interview", {
         interview_type: interviewType,
+        ...(shortlistPending && { shortlist_status: next }),
         scheduled_at: new Date(scheduledAt).toISOString(),
         duration_minutes: durationMinutes,
         notes: scheduleNote,
-        interview_format: interviewType === "AI_SCREENING" ? "ONLINE" : interviewFormat,
-        meeting_link: meetingLink,
-        location_address: locationAddress,
-        contact_person: contactPerson,
-        contact_phone: contactPhone,
+        interview_format: isSelfGuided ? "ONLINE" : interviewFormat,
+        meeting_link: isSelfGuided ? "" : meetingLink,
+        location_address: isSelfGuided ? "" : locationAddress,
+        contact_person: isSelfGuided ? "" : contactPerson,
+        contact_phone: isSelfGuided ? "" : contactPhone,
       });
+      setScheduleOutcome({ emailSent: interview.email_sent, isAssessment });
+      if (shortlistPending) setNext(null);
       setScheduledAt("");
       setScheduleNote("");
       setMeetingLink(""); setLocationAddress(""); setContactPerson(""); setContactPhone("");
       await load();
     } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : "Unable to schedule interview.");
+      setScheduleError(reason instanceof Error ? reason.message : "Unable to schedule interview.");
     } finally {
       setScheduling(false);
     }
@@ -248,47 +273,50 @@ export default function AdminApplicationDetailPage() {
               <nav className="admin-hiring-links" aria-label="Application sections">
                 <a href="#interview-planning">Schedule</a>
                 <a href="#interview-rounds">Interview rounds</a>
-                <a href="#application-documents">Documents</a>
+                <a href="#application-documents" onClick={() => setDocumentsOpen(true)}>Documents</a>
                 <a href="#recruitment-history">History</a>
               </nav>
             </section>
-            <section className="admin-card">
-              <div className="admin-card-header"><h2>Candidate profile</h2><Link to={`/admin/candidates/${item.candidate_id}`}>Full profile</Link></div>
-              <dl className="admin-definition">
-                <div><dt>Name</dt><dd>{item.candidate_name}</dd></div>
+            <section className="admin-card admin-card-full admin-candidate-review">
+              <div className="admin-card-header admin-candidate-review-header">
+                <div>
+                  <span className="admin-kicker"><UserRound size={14} /> Candidate profile</span>
+                  <h2>{item.candidate_name}</h2>
+                  <p>{item.job_title} · {item.id}</p>
+                </div>
+                {Boolean(item.resume_version.document_id) && <PrivateFileActions load={(preview) => getAdminApplicationResume(id, preview)} buttonClass="admin-btn admin-btn-secondary" mimeType={String(item.resume_version.mime_type ?? "")} previewLabel="Open resume" />}
+              </div>
+              <dl className="admin-definition admin-candidate-review-fields">
                 <div><dt>Email</dt><dd>{item.candidate_email}</dd></div>
-                {Object.entries(snapshot).filter(([key]) => !["name", "email"].includes(key)).map(([key, value]) => (
+                {Object.entries(snapshot).filter(([key, value]) => !["name", "email", "address", "permanent_address", "relevant_experience_summary"].includes(key) && value !== "" && value != null).map(([key, value]) => (
                   <div key={key}><dt>{label(key)}</dt><dd>{showSnapshotValue(value)}</dd></div>
                 ))}
-              </dl>
-              {Boolean(item.resume_version.document_id) && <PrivateFileActions load={(preview) => getAdminApplicationResume(id, preview)} buttonClass="admin-btn admin-btn-secondary" mimeType={String(item.resume_version.mime_type ?? "")} />}
-            </section>
-            <section className="admin-card">
-              <div className="admin-card-header"><h2>Application</h2></div>
-              <dl className="admin-definition">
-                <div><dt>Job</dt><dd>{item.job_title}</dd></div>
                 <div><dt>Applied</dt><dd>{formatDate(item.applied_at)}</dd></div>
                 <div><dt>Recruiter</dt><dd>{item.recruiter_name || "Unassigned"}</dd></div>
                 <div><dt>Hiring manager</dt><dd>{item.hiring_manager_name || "Unassigned"}</dd></div>
+                {Boolean(snapshot.address) && <div><dt>Current address</dt><dd>{showSnapshotValue(snapshot.address)}</dd></div>}
+                {Boolean(snapshot.permanent_address) && <div><dt>Permanent address</dt><dd>{showSnapshotValue(snapshot.permanent_address)}</dd></div>}
               </dl>
-              <div className="admin-inline-actions">
-                {resultStatuses.filter((option) => ["APPLIED", "SHORTLISTED"].includes(option.value) && option.value !== recommended).map((option) => (
-                  <button type="button" key={option.value} className="admin-btn admin-btn-secondary" onClick={() => selectStatus(option.value)}>{option.label}</button>
-                ))}
+              <div className="admin-candidate-review-results">
+                <h3>Quick result options</h3>
+                <div className="admin-inline-actions">
+                  {quickResultStatuses.map((option) => (
+                    <button type="button" key={option.value} className={`admin-btn ${option.value === next ? "admin-btn-primary" : "admin-btn-secondary"}`} aria-pressed={option.value === next} disabled={updatingStatus || scheduling || option.value === item.current_status} onClick={() => selectStatus(option.value)}>{option.quickLabel ?? option.label}</button>
+                  ))}
+                </div>
               </div>
-              <details className="admin-more-statuses">
-                <summary>Other status changes</summary>
-                <label className="admin-status-select">Choose a status
-                  <select value="" onChange={(event) => event.target.value && selectStatus(event.target.value)}>
-                    <option value="">Select a status</option>
-                    {[...resultStatuses, ...["DOCUMENTS_REQUESTED", "JOINING_PROCESS"].map((value) => ({ value, label: label(value) }))]
-                      .filter((option) => option.value !== item.current_status)
-                      .map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              <div className="admin-candidate-review-controls">
+                <label className="admin-status-select">Application status
+                  <select disabled={updatingStatus || scheduling} value={resultStatuses.some((option) => option.value === (next ?? item.current_status)) ? (next ?? item.current_status) : ""} onChange={(event) => event.target.value === item.current_status ? setNext(null) : selectStatus(event.target.value)}>
+                    <option hidden disabled value="">{label(item.current_status)}</option>
+                    {resultStatuses.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                   </select>
                 </label>
-              </details>
+                <Link to={`/admin/candidates/${item.candidate_id}`}>Full profile</Link>
+              </div>
+              {Boolean(snapshot.relevant_experience_summary) && <p className="admin-candidate-review-summary">{showSnapshotValue(snapshot.relevant_experience_summary)}</p>}
             </section>
-            {(next || statusOutcome) && <section id="status-update" ref={statusEditorRef} tabIndex={-1} className="admin-card admin-card-full">
+            {((next && !shortlistPending) || statusOutcome) && <section id="status-update" ref={statusEditorRef} tabIndex={-1} className="admin-card admin-card-full">
               <div className="admin-card-header"><h2>{next ? `Update status to ${resultStatuses.find((option) => option.value === next)?.label ?? label(next)}` : "Status update"}</h2></div>
               {statusOutcome && <p className={statusOutcome.emailSent ? "admin-form-success" : "admin-form-error"} role="status">
                 Status updated to {label(statusOutcome.status)} on {formatHistoryDate(statusOutcome.at)}. {statusOutcome.emailSent ? "Email sent to the candidate." : "Email could not be sent. The status change and message were saved."}
@@ -301,58 +329,17 @@ export default function AdminApplicationDetailPage() {
                 {draftError && <p className="admin-form-error" role="alert">{draftError}</p>}
                 <div className="admin-inline-actions">
                   <button type="button" className="admin-btn admin-btn-secondary" disabled={updatingStatus} onClick={() => setNext(null)}>Cancel</button>
-                  <button type="submit" className="admin-btn admin-btn-primary" disabled={loadingDraft || updatingStatus || !statusMessage.trim()}>{updatingStatus ? "Updating..." : "Update and send email"}</button>
+                  <button type="submit" className="admin-btn admin-btn-primary" disabled={loadingDraft || updatingStatus || scheduling || !statusMessage.trim()}>{updatingStatus ? "Saving..." : "Save status and send email"}</button>
                 </div>
               </form>}
             </section>}
-            {canSchedule && <section id="interview-planning" className="admin-card admin-card-full admin-interview-planning">
-              <div className="admin-card-header"><div><span className="admin-kicker">Interview planning</span><h2><CalendarClock /> Schedule interview</h2></div>{interviewType !== "AI_SCREENING" && scheduledAt && <button type="button" className="admin-calendar-action" onClick={() => window.open(googleCalendarUrl(scheduledAt, interviewType, interviewFormat === "FACE_TO_FACE" ? locationAddress : meetingLink, scheduleNote), "_blank", "noopener,noreferrer")}>Open in Google Calendar <ExternalLink /></button>}</div>
-              {item && (
-                <div className="admin-form admin-form-grid">
-                  <label>Interview type<select value={interviewType} onChange={(event) => setInterviewType(event.target.value as ScheduleType)}>
-                    <option value="AI_SCREENING">AI pre-screen</option>
-                    <option value="TECHNICAL">Technical interview</option>
-                    <option value="HR">HR interview</option>
-                    <option value="MANAGERIAL">Managerial interview</option>
-                    <option value="OTHER">Other interview</option>
-                  </select></label>
-                  {interviewType !== "AI_SCREENING" && <>
-                    <label>Interview mode<select value={interviewFormat} onChange={(event) => setInterviewFormat(event.target.value as "ONLINE" | "FACE_TO_FACE")}><option value="ONLINE">Virtual / Google Meet</option><option value="FACE_TO_FACE">Face to face</option></select></label>
-                    <label>Date and time<input type="datetime-local" required value={scheduledAt} min={localDateTimeMinimum()} onChange={(event) => setScheduledAt(event.target.value)} /></label>
-                    <label>Duration<select value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.target.value))}><option value={30}>30 minutes</option><option value={45}>45 minutes</option><option value={60}>60 minutes</option><option value={90}>90 minutes</option></select></label>
-                    {interviewFormat === "ONLINE" ? <label>Google Meet link<input type="url" value={meetingLink} onChange={(event) => setMeetingLink(event.target.value)} placeholder="https://meet.google.com/..." /></label> : <>
-                      <label className="admin-field-wide">Location address<input required value={locationAddress} onChange={(event) => setLocationAddress(event.target.value)} /></label>
-                      <label>Location link<input type="url" value={meetingLink} onChange={(event) => setMeetingLink(event.target.value)} placeholder="Map link (optional)" /></label>
-                      <label>Contact person<input value={contactPerson} onChange={(event) => setContactPerson(event.target.value)} /></label>
-                      <label>Contact number<input type="tel" value={contactPhone} onChange={(event) => setContactPhone(event.target.value)} /></label>
-                    </>}
-                  </>}
-                  {interviewType === "AI_SCREENING" && <label>Date and time<input type="datetime-local" required value={scheduledAt} min={localDateTimeMinimum()} onChange={(event) => setScheduledAt(event.target.value)} /></label>}
-                  <label className="admin-field-wide">Candidate instructions<textarea rows={3} value={scheduleNote} onChange={(event) => setScheduleNote(event.target.value)} placeholder={interviewType === "AI_SCREENING" ? "Camera access is required; video is not recorded or uploaded." : "Meeting link or preparation instructions."} /></label>
-                  <div className="admin-form-actions admin-field-wide"><button className="admin-btn admin-btn-primary" disabled={scheduling || !scheduledAt || (interviewType !== "AI_SCREENING" && interviewFormat === "FACE_TO_FACE" && !locationAddress)} onClick={() => void scheduleInterview()}>{scheduling ? "Scheduling…" : "Schedule interview"}</button></div>
-                </div>
-              )}
-            </section>}
-            <section id="interview-rounds" className="admin-card admin-card-full">
-              <div className="admin-card-header"><h2>Interview rounds</h2></div>
-              {!interviews.length ? <p className="admin-empty-inline">No interviews scheduled yet.</p> : interviews.map((interview) => <div className="admin-interview-notice" key={interview.id}>
-                <strong>{interview.interview_type === "AI_SCREENING" ? "AI pre-screen" : `Round ${String(interview.configuration?.round ?? "—")} · ${label(interview.interview_type)}`} · {label(interview.status)}</strong>
-                <p>{interview.scheduled_at ? formatDate(interview.scheduled_at) : "Time not set"} · {String(interview.configuration?.interview_format ?? "Online").replace("FACE_TO_FACE", "Face to face")}</p>
-                {interview.interview_type === "AI_SCREENING" && interview.status === "COMPLETED" && <Link className="admin-btn admin-btn-secondary" to={`/admin/interviews/${interview.id}`}>Review pre-screen answers</Link>}
-                {interview.status === "SCHEDULED" && <button className="admin-btn admin-btn-secondary" onClick={async () => {
-                  setActionError("");
-                  try {
-                    await runAdminAction("interviews", interview.id, "mark-no-show");
-                    await load();
-                  } catch (reason) {
-                    setActionError(reason instanceof Error ? reason.message : "Unable to mark this interview as missed.");
-                  }
-                }}>Mark candidate as missed</button>}
-              </div>)}
-            </section>
             <section id="application-documents" className="admin-card admin-card-full">
-              <div className="admin-card-header"><h2>Candidate documents</h2></div>
-              {!documents.length ? <p className="admin-empty-inline">No documents uploaded for this application.</p> : <ul className="admin-application-documents">
+              <div className="admin-card-header">
+                <h2>Verification documents</h2>
+                <button type="button" className="admin-btn admin-btn-secondary" aria-expanded={documentsOpen} aria-controls="verification-document-list" onClick={() => setDocumentsOpen(!documentsOpen)}><Files /> {documentsOpen ? "Hide documents" : "View documents"}</button>
+              </div>
+              <div id="verification-document-list" hidden={!documentsOpen}>
+              {documentsOpen && (!documents.length ? <p className="admin-empty-inline">No documents uploaded for this application.</p> : <ul className="admin-application-documents">
                 {documents.map((document) => <li className="admin-application-document" key={document.id}>
                   <div className="admin-document-item">
                     <strong>{document.file_name}</strong>
@@ -367,7 +354,63 @@ export default function AdminApplicationDetailPage() {
                     </>}
                   </div>
                 </li>)}
-              </ul>}
+              </ul>)}
+              </div>
+            </section>
+            {canSchedule && <section id="interview-planning" ref={interviewPlanningRef} tabIndex={-1} className="admin-card admin-card-full admin-interview-planning">
+              <div className="admin-card-header"><div><span className="admin-kicker">Interview planning</span><h2><CalendarClock /> {isAssessment ? "Schedule online assessment" : "Schedule interview"}</h2></div>{!isSelfGuided && scheduledAt && <button type="button" className="admin-calendar-action" onClick={() => window.open(googleCalendarUrl(scheduledAt, interviewType, interviewFormat === "FACE_TO_FACE" ? locationAddress : meetingLink, scheduleNote), "_blank", "noopener,noreferrer")}>Open in Google Calendar <ExternalLink /></button>}</div>
+              {item && (
+                <form className="admin-form admin-form-grid" onSubmit={(event) => void scheduleInterview(event)}>
+                  <p className="admin-field-wide">{shortlistPending ? "The shortlist decision will be saved when you schedule the interview." : `Send the confirmed interview details to ${item.candidate_email}.`}</p>
+                  <label>Interview type<select disabled={next === "ROUND_2_SHORTLISTED" || scheduling} value={interviewType} onChange={(event) => setInterviewType(event.target.value as ScheduleType)}>
+                    {!shortlistPending && <option value="AI_SCREENING">AI pre-screen</option>}
+                    {next !== "ROUND_2_SHORTLISTED" && <option value="ONLINE_ASSESSMENT">Online assessment</option>}
+                    {next !== "ROUND_2_SHORTLISTED" && <option value="TECHNICAL">Technical interview</option>}
+                    {next !== "SHORTLISTED" && <option value="HR">HR interview</option>}
+                    {!shortlistPending && <option value="MANAGERIAL">Managerial interview</option>}
+                    {!shortlistPending && <option value="OTHER">Other interview</option>}
+                  </select></label>
+                  {!isSelfGuided && <>
+                    <label>Interview mode<select value={interviewFormat} onChange={(event) => setInterviewFormat(event.target.value as "ONLINE" | "FACE_TO_FACE")}><option value="ONLINE">Virtual / Google Meet</option><option value="FACE_TO_FACE">Face to face</option></select></label>
+                    <label>Date and time<input type="datetime-local" required value={scheduledAt} min={localDateTimeMinimum()} onChange={(event) => setScheduledAt(event.target.value)} /></label>
+                    <label>Duration<select value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.target.value))}><option value={30}>30 minutes</option><option value={45}>45 minutes</option><option value={60}>60 minutes</option><option value={90}>90 minutes</option></select></label>
+                    {interviewFormat === "ONLINE" ? <label>Google Meet link<input type="url" value={meetingLink} onChange={(event) => setMeetingLink(event.target.value)} placeholder="https://meet.google.com/..." /></label> : <>
+                      <label className="admin-field-wide">Location address<input required value={locationAddress} onChange={(event) => setLocationAddress(event.target.value)} /></label>
+                      <label>Location link<input type="url" value={meetingLink} onChange={(event) => setMeetingLink(event.target.value)} placeholder="Map link (optional)" /></label>
+                      <label>Contact person<input value={contactPerson} onChange={(event) => setContactPerson(event.target.value)} /></label>
+                      <label>Contact number<input type="tel" value={contactPhone} onChange={(event) => setContactPhone(event.target.value)} /></label>
+                    </>}
+                  </>}
+                  {isSelfGuided && <label>{isAssessment ? "Assessment opens" : "Date and time"}<input type="datetime-local" required value={scheduledAt} min={localDateTimeMinimum()} onChange={(event) => setScheduledAt(event.target.value)} /></label>}
+                  {isAssessment && <p className="admin-field-wide">The candidate receives a private link to 30 software development questions matched to the job level.</p>}
+                  <label className="admin-field-wide">Candidate instructions<textarea rows={3} value={scheduleNote} onChange={(event) => setScheduleNote(event.target.value)} placeholder={isAssessment ? "Optional preparation instructions." : interviewType === "AI_SCREENING" ? "Camera access is required; video is not recorded or uploaded." : "Meeting link or preparation instructions."} /></label>
+                  {scheduleError && <p className="admin-field-wide admin-form-error" role="alert">{scheduleError}</p>}
+                  {scheduleOutcome && <p className={`admin-field-wide ${scheduleOutcome.emailSent ? "admin-form-success" : "admin-form-error"}`} role="status">
+                    {scheduleOutcome.isAssessment ? "Online assessment scheduled." : "Interview scheduled."} {scheduleOutcome.emailSent ? "Invitation emailed to the candidate." : "The invitation email could not be sent."}
+                  </p>}
+                  <div className="admin-inline-actions admin-field-wide">
+                    {shortlistPending && <button type="button" className="admin-btn admin-btn-secondary" disabled={scheduling} onClick={() => { setNext(null); setScheduleError(""); }}>Cancel shortlist</button>}
+                    <button type="submit" className="admin-btn admin-btn-primary" disabled={scheduling || updatingStatus || !scheduledAt}>{scheduling ? "Scheduling…" : "Schedule and send email"}</button>
+                  </div>
+                </form>
+              )}
+            </section>}
+            <section id="interview-rounds" className="admin-card admin-card-full">
+              <div className="admin-card-header"><h2>Interview rounds</h2></div>
+              {!interviews.length ? <p className="admin-empty-inline">No interviews scheduled yet.</p> : interviews.map((interview) => <div className="admin-interview-notice" key={interview.id}>
+                <strong>{interview.interview_type === "AI_SCREENING" ? "AI pre-screen" : interview.interview_type === "ONLINE_ASSESSMENT" ? "Online assessment" : `Round ${String(interview.configuration?.round ?? "—")} · ${label(interview.interview_type)}`} · {label(interview.status)}</strong>
+                <p>{interview.scheduled_at ? formatDate(interview.scheduled_at) : "Time not set"} · {String(interview.configuration?.interview_format ?? "Online").replace("FACE_TO_FACE", "Face to face")}</p>
+                {["AI_SCREENING", "ONLINE_ASSESSMENT"].includes(interview.interview_type) && interview.status === "COMPLETED" && <Link className="admin-btn admin-btn-secondary" to={`/admin/interviews/${interview.id}`}>{interview.interview_type === "ONLINE_ASSESSMENT" ? "Review assessment answers" : "Review pre-screen answers"}</Link>}
+                {interview.status === "SCHEDULED" && <button className="admin-btn admin-btn-secondary" onClick={async () => {
+                  setActionError("");
+                  try {
+                    await runAdminAction("interviews", interview.id, "mark-no-show");
+                    await load();
+                  } catch (reason) {
+                    setActionError(reason instanceof Error ? reason.message : "Unable to mark this interview as missed.");
+                  }
+                }}>Mark candidate as missed</button>}
+              </div>)}
             </section>
             {canReviewDocuments && <section id="application-offer" className="admin-card admin-card-full">
               <div className="admin-card-header"><h2>Offer</h2></div>

@@ -293,12 +293,27 @@ def send_interview_update(*, interview) -> int:
     job_title = application.job.title
     config = interview.configuration or {}
     is_ai = interview.interview_type == "AI_SCREENING"
+    is_assessment = interview.interview_type == "ONLINE_ASSESSMENT"
     round_label = f"Round {config['round']} · " if config.get("round") else ""
-    interview_name = "AI pre-screen" if is_ai else f"{interview.get_interview_type_display()} interview"
+    interview_name = "AI pre-screen" if is_ai else ("Online assessment" if is_assessment else f"{interview.get_interview_type_display()} interview")
     interview_label = f"{round_label}{interview_name}"
     action = ("View interview details", _candidate_url(f"applications/{application.public_id}"))
 
-    if is_ai and interview.status == "READY":
+    if is_assessment and interview.status == "SCHEDULED":
+        heading = "Online assessment scheduled"
+        lines = [
+            f"We've scheduled your software development assessment for {job_title}.",
+            f"Opens: {_email_datetime(interview.scheduled_at)}",
+            f"Questions: {config['question_count']} · Level: {config['level']}",
+        ]
+        if interview.expires_at:
+            lines.append(f"Complete by: {_email_datetime(interview.expires_at)}")
+        lines.append("Sign in to your candidate account using the link below. Your answers are saved as you go.")
+        if interview.notes.strip():
+            lines.append(f"Recruitment team note: {interview.notes.strip()}")
+        action = ("Open online assessment", _candidate_url(f"assessments/{interview.public_id}"))
+        message = "\n\n".join(lines)
+    elif is_ai and interview.status == "READY":
         heading = "Your AI pre-screen is ready"
         lines = [
             f"You can now complete the first-round pre-screen for {job_title}.",
@@ -318,6 +333,8 @@ def send_interview_update(*, interview) -> int:
             details.append("Format: In person")
             if config.get("location_address"):
                 details.append(f"Location: {config['location_address']}")
+            if config.get("meeting_link"):
+                details.append(f"Directions: {config['meeting_link']}")
             contact = " · ".join(str(config[key]) for key in ("contact_person", "contact_phone") if config.get(key))
             if contact:
                 details.append(f"On-site contact: {contact}")
@@ -326,7 +343,12 @@ def send_interview_update(*, interview) -> int:
             next_step = "Sign in to the candidate portal to open the pre-screen when it becomes available."
         else:
             details.append("Format: Online")
-            next_step = "Open your interview details to find the meeting link and add the appointment to your calendar."
+            if config.get("meeting_link"):
+                details.append(f"Meeting link: {config['meeting_link']}")
+                action = ("Join online interview", config["meeting_link"])
+                next_step = "Use the meeting link at the scheduled time."
+            else:
+                next_step = "Check your candidate portal for updates to the meeting details."
         parts = [f"We'd like to invite you to an interview for {job_title}." if not is_ai else f"We've scheduled your AI pre-screen for {job_title}.", "\n".join(details)]
         if interview.notes.strip():
             parts.append(f"Recruitment team note: {interview.notes.strip()}")
@@ -401,11 +423,21 @@ def send_offer_notice(*, offer) -> int:
 
     portal_url = _candidate_url(f"offers/{offer.public_id}")
     role = offer.letter_terms.get("role") or offer.application.job.title
-    message = (
-        f"We're pleased to offer you the {role} role at Senzoft. "
-        "Sign in to review the offer terms and record your decision. If you accept, enter your full legal name to sign."
-    )
-    if offer.offer_details.strip():
+    terms = offer.letter_terms
+    revised = terms.get("revision", 1) > 1
+    message = (f"Your revised offer for {role} at Senzoft is ready." if revised else
+               f"We're pleased to offer you the {role} role at Senzoft.")
+    if terms:
+        details = [
+            ("Reference", terms.get("reference")), ("Department", terms.get("department")),
+            ("Joining date", terms.get("joining_date")), ("Location", terms.get("workplace")),
+            ("Work arrangement", terms.get("arrangement")), ("Reporting to", terms.get("manager")),
+            ("Annual CTC (INR)", terms.get("annual_ctc")),
+        ]
+        message += "\n\n" + "\n".join(f"{label}: {value}" for label, value in details if value)
+        message += ("\n\nSign in to the Senzoft Careers portal and open Offer letters to download your latest offer PDF. "
+                    "Review the terms, then sign online or upload a scanned copy of the signed offer in the portal.")
+    elif offer.offer_details.strip():
         message += f"\n\nOffer details\n{offer.offer_details.strip()}"
     if offer.expires_at:
         message += f"\n\nRespond by: {_email_datetime(offer.expires_at)}"
@@ -416,7 +448,7 @@ def send_offer_notice(*, offer) -> int:
         payload={"title": "Offer issued", "message": message},
     )
     try:
-        sent = send_transactional_email(recipient=offer.candidate.email, recipient_name=offer.candidate.name, subject=f"Offer issued for {role}", heading="Your offer is ready to review", message=message, action=("Review offer", portal_url))
+        sent = send_transactional_email(recipient=offer.candidate.email, recipient_name=offer.candidate.name, subject=f"{'Revised offer' if revised else 'Offer issued'} for {role}", heading="Your offer is ready to review", message=message, action=("Open Careers portal", portal_url))
         notification.status = Notification.Status.SENT if sent else Notification.Status.FAILED
         notification.sent_at = timezone.now() if sent else None
     except Exception as exc:

@@ -1,5 +1,7 @@
 from unittest.mock import patch
+from uuid import uuid4
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -22,6 +24,36 @@ class JobApiTests(TestCase):
         ids = [item["id"] for item in response.data["results"]]
         self.assertIn(published.public_id, ids)
         self.assertNotIn(draft.public_id, ids)
+
+    @patch("careers.views.submit_hrms_application")
+    @patch("careers.views.list_hrms_jobs")
+    def test_public_hrms_job_can_receive_an_application_with_resume(self, list_jobs, submit):
+        job_id = str(uuid4())
+        list_jobs.return_value = [{"id": job_id, "title": "Test Engineer"}]
+        def receive_application(payload, resume):
+            self.assertEqual(payload["jobId"], job_id)
+            self.assertEqual(resume.name, "resume.pdf")
+            self.assertEqual(resume.read(), b"%PDF-test")
+            return {"ok": True, "id": "test-application"}, 201
+
+        submit.side_effect = receive_application
+        client = APIClient()
+
+        jobs = client.get("/api/v1/jobs/").data["results"]
+        self.assertEqual([(job["id"], job["source"]) for job in jobs], [(job_id, "HRMS")])
+        self.assertEqual(client.get(f"/api/v1/jobs/{job_id}/").data["source"], "HRMS")
+
+        response = client.post("/api/v1/careers/applications/", {
+            "source_reference": str(uuid4()),
+            "job_id": job_id,
+            "candidate_name": "Test Candidate",
+            "candidate_email": "candidate@example.com",
+            "resume_file": SimpleUploadedFile("resume.pdf", b"%PDF-test", content_type="application/pdf"),
+        }, format="multipart")
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["id"], "test-application")
+        submit.assert_called_once()
 
     def test_recruiter_can_create_job_and_candidate_cannot(self):
         payload = {"title": "API Engineer", "slug": "api-engineer", "department": "Engineering", "location": "Bengaluru", "work_mode": "HYBRID", "employment_type": "FULL_TIME", "description": "Build APIs", "responsibilities": [], "required_skills": []}
@@ -54,6 +86,43 @@ class JobApiTests(TestCase):
         self.assertEqual(valid.data["skills"], ["Python", "Django"])
         invalid = client.patch("/api/v1/candidates/me/", {"experience": [{"company": "SENZOFT"}]}, format="json")
         self.assertEqual(invalid.status_code, 400)
+
+class CandidateSupportRequestTests(TestCase):
+    def test_guest_can_submit_and_only_admin_can_read_the_request(self):
+        client = APIClient()
+        payload = {
+            "email": "candidate@example.com",
+            "category": "APPLICATION",
+            "subject": "Resume upload stopped",
+            "reference": "JOB-TEST",
+            "message": "The upload stopped after I selected a file.",
+        }
+        endpoint = "/api/v1/careers/support/"
+        inbox = "/api/v1/admin/candidate-support/"
+        invalid = client.post(endpoint, {**payload, "message": "   "}, format="json")
+        self.assertEqual(invalid.status_code, 400)
+
+        submitted = client.post(endpoint, payload, format="json")
+        self.assertEqual(submitted.status_code, 201, submitted.data)
+        self.assertEqual(set(submitted.data), {"id"})
+        detail_url = f"{inbox}{submitted.data['id']}/"
+        self.assertEqual(client.get(detail_url).status_code, 401)
+
+        candidate = User.objects.create_user(username="support-candidate", email="candidate@example.com")
+        client.force_authenticate(candidate)
+        self.assertEqual(client.get(inbox).status_code, 403)
+        self.assertEqual(client.get(detail_url).status_code, 403)
+
+        admin = User.objects.create_superuser(username="support-admin", email="admin@example.com", password="test-password")
+        client.force_authenticate(admin)
+        listed = client.get(inbox, {"search": "JOB-TEST"})
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.data["count"], 1)
+        detail = client.get(detail_url)
+        self.assertEqual(detail.status_code, 200)
+        for key, value in payload.items():
+            self.assertEqual(detail.data[key], value)
+
 
 class ContactEnquiryTests(TestCase):
     @patch("careers.views.send_transactional_email", side_effect=RuntimeError("Mail provider unavailable"))

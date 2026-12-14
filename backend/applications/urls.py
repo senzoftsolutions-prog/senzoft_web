@@ -1,15 +1,19 @@
 from django.urls import path
+from .hr_documents import HRDocumentList, HRDocumentDetail
 from .views import (
     ApplicationCreateView, ApplicationDetailView, CandidateApplicationListView,
     CandidateBackgroundVerificationListView, CandidateDocumentListView,
     CandidateInterviewDetailView, CandidateInterviewListView,
     CandidateJoiningListView, CandidateOfferAcceptView, CandidateOfferDeclineView,
-    CandidateOfferDetailView, CandidateOfferListView, CandidateResumeObjectUploadView, CandidateResumeUploadRequestView, CandidateResumeView, PrivateResumeDownloadView,
+    AdminSignedOfferView, CandidateOfferDetailView, CandidateOfferListView, CandidateResumeObjectUploadView, CandidateResumeUploadRequestView, CandidateResumeView, PrivateResumeDownloadView,
     CandidateBgvDocumentUploadRequestView, CandidateBgvDocumentObjectUploadView, CandidateBgvDocumentCompleteView, CandidateBgvDocumentView,
 )
 from .interview_views import CandidateInterviewCompleteView, CandidateInterviewIntegrityView, CandidateInterviewResponseView, CandidateInterviewSessionView, CandidateInterviewStartView
 
 urlpatterns = [
+    path("admin/offers/<str:offer_id>/signed-copy/", AdminSignedOfferView.as_view()),
+    path("hr-documents/", HRDocumentList.as_view(), name="hr-documents"),
+    path("hr-documents/<uuid:document_id>/", HRDocumentDetail.as_view(), name="hr-document-detail"),
     path("applications/", ApplicationCreateView.as_view(), name="application-create"),
     path("applications/<str:application_id>/", ApplicationDetailView.as_view(), name="application-detail"),
     path("candidates/me/applications/", CandidateApplicationListView.as_view(), name="candidate-applications"),

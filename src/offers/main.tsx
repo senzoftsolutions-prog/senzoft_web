@@ -2,8 +2,13 @@ import { useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AdminAuthProvider, useAdminAuth } from "../admin/AdminAuth";
-import AdminOfferWorkspace, { InstallOfferApp } from "../admin/pages/AdminOfferWorkspace";
+import { InstallOfferApp } from "../admin/pages/OfferStudioHeader";
+import AdminOfferWorkspace from "../admin/pages/AdminOfferWorkspace";
 import "./standalone.css";
+import AdminHRWorkspace from "../admin/pages/AdminHRWorkspace";
+
+document.title = "Senzoft Offer Letters";
+document.querySelector('meta[name="robots"]')?.setAttribute("content", "noindex, nofollow");
 
 function OfferApp() {
   const { user, loading, login, verify } = useAdminAuth();
@@ -37,6 +42,7 @@ function OfferApp() {
 
   if (loading) return <p role="status">Checking your session…</p>;
   if (user) return <Routes>
+    <Route path="/offer-app/workflows/:section/:documentId?" element={<AdminHRWorkspace />} />
     <Route path="/offer-app/:id?" element={<AdminOfferWorkspace />} />
     <Route path="*" element={<Navigate to="/offer-app/" replace />} />
   </Routes>;

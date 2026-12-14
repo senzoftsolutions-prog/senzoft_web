@@ -15,11 +15,11 @@ from .hrms_bridge import HRMSBridgeError, list_hrms_jobs, submit_hrms_applicatio
 from core.permissions import IsCandidate, IsRecruitmentStaff
 from audit.services import write_audit
 from applications.serializers import ApplicationSerializer, with_application_details
-from .models import CandidateProfile, ContactEnquiry, Job
+from .models import CandidateProfile, CandidateSupportRequest, ContactEnquiry, Job
 from applications.models import Application, Document
 from applications.storage import bucket_name, storage_client
 import hmac
-from .serializers import CandidateProfileSerializer, ContactEnquirySerializer, ContactEnquirySubmissionSerializer, JobAdminSerializer, PublicJobSerializer
+from .serializers import CandidateProfileSerializer, CandidateSupportRequestSerializer, ContactEnquirySerializer, ContactEnquirySubmissionSerializer, JobAdminSerializer, PublicJobSerializer
 from notifications.email import send_transactional_email
 
 
@@ -33,6 +33,7 @@ def public_hrms_job(job):
         responsibilities = [item.strip() for item in responsibilities.splitlines() if item.strip()]
     work_mode = {"OFFICE": "ONSITE", "REMOTE": "REMOTE", "HYBRID": "HYBRID"}.get(job.get("workMode"), "ONSITE")
     return {
+        "source": "HRMS",
         "id": str(job["id"]),
         "title": job["title"],
         "slug": str(job.get("code") or job["id"]).lower(),
@@ -380,6 +381,25 @@ class AdminJobViewSet(viewsets.ModelViewSet):
         job.save(update_fields=("status", "updated_by", "updated_at"))
         write_audit(actor=request.user, action="JOB_UPDATED", entity="Job", entity_id=job.public_id, metadata={"status": "ARCHIVED"})
         return Response(self.get_serializer(job).data)
+
+
+class CandidateSupportRequestView(APIView):
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny]
+    throttle_scope = "candidate_support"
+
+    def post(self, request):
+        serializer = CandidateSupportRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        support_request = serializer.save()
+        return Response({"id": support_request.pk}, status=status.HTTP_201_CREATED)
+
+
+class AdminCandidateSupportRequestViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = CandidateSupportRequest.objects.all()
+    serializer_class = CandidateSupportRequestSerializer
+    permission_classes = [IsRecruitmentStaff]
+    search_fields = ("email", "subject", "reference", "message")
 
 
 class ContactEnquiryView(APIView):

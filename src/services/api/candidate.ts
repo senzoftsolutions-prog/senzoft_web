@@ -151,6 +151,7 @@ export type CandidateBgv = {
   completed_at: string | null;
 };
 export type CandidateOffer = {
+  scan_uploaded_at?: string | null;
   id: string;
   application_id: string;
   job_id: string;
@@ -164,6 +165,7 @@ export type CandidateOffer = {
   offer_details: string;
   letter_terms: import("../../components/OfferLetter").OfferLetterData | Record<string, never>;
   signed_name: string;
+  signed_place: string;
 };
 export type CandidateJoining = {
   id: string;
@@ -264,11 +266,19 @@ export const listOffers = () =>
   apiRequest<Paginated<CandidateOffer>>("candidates/me/offers/");
 export const getOffer = (id: string) =>
   apiRequest<CandidateOffer>(`candidates/me/offers/${encodeURIComponent(id)}/`);
-export const decideOffer = (id: string, decision: "accept" | "decline", signed_name = "") =>
+export const decideOffer = (id: string, decision: "accept" | "decline", signed_name = "", revision = 1, signed_place = "") =>
   apiRequest<CandidateOffer>(
     `candidates/me/offers/${encodeURIComponent(id)}/${decision}/`,
-    { method: "POST", body: JSON.stringify({ signed_name }) },
+    { method: "POST", body: JSON.stringify({ signed_name, revision, signed_place }) },
   );
+export function uploadSignedOffer(id: string, file: File, signedName: string, revision: number, signedPlace: string) {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("signed_name", signedName);
+  body.append("signed_place", signedPlace);
+  body.append("revision", String(revision));
+  return apiRequest<CandidateOffer>(`candidates/me/offers/${encodeURIComponent(id)}/accept/`, { method: "POST", body });
+}
 export const listJoining = () =>
   apiRequest<Paginated<CandidateJoining>>("candidates/me/joining/");
 export const listNotifications = (page = 1) =>

@@ -1,4 +1,7 @@
 import logging
+from base64 import b64encode
+
+import pymupdf
 
 from django.db import IntegrityError, transaction
 from django.conf import settings
@@ -12,8 +15,8 @@ from rest_framework.response import Response
 from rest_framework.renderers import JSONRenderer
 from rest_framework.views import APIView
 
-from core.permissions import IsCandidate
-from .models import Application, BackgroundVerification, Document, Interview, Joining, Offer
+from core.permissions import IsCandidate, IsSuperAdminRole
+from .models import Application, BackgroundVerification, Document, Interview, Joining, Offer, SignedOfferScan
 from .serializers import ApplicationSerializer, BackgroundVerificationSerializer, DocumentSerializer, InterviewSerializer, JoiningSerializer, OfferSerializer, with_application_details
 from .storage import StorageConfigurationError, bucket_name, delete_document_file, document_size, is_local_key, local_storage_path, missing_storage_configuration, private_document_access, private_document_filename, PrivateDocumentStorageUnavailable, PREVIEW_TYPES, request_blob_upload, save_local_file, storage_client, vercel_blob_configured
 from notifications.email import send_application_submitted, send_application_update
@@ -406,7 +409,7 @@ class CandidateOfferListView(generics.ListAPIView):
     permission_classes = [IsCandidate]
 
     def get_queryset(self):
-        return Offer.objects.filter(candidate__user=self.request.user).select_related("application__job").order_by("-created_at")
+        return Offer.objects.filter(candidate__user=self.request.user).exclude(status__in=[Offer.Status.DRAFT, Offer.Status.PENDING_APPROVAL]).select_related("application__job", "signed_scan").defer("signed_scan__pdf").order_by("-created_at")
 
 
 class CandidateOfferDetailView(generics.RetrieveAPIView):
@@ -416,18 +419,64 @@ class CandidateOfferDetailView(generics.RetrieveAPIView):
     lookup_url_kwarg = "offer_id"
 
     def get_queryset(self):
-        return Offer.objects.filter(candidate__user=self.request.user).select_related("application__job")
+        return Offer.objects.filter(candidate__user=self.request.user).exclude(status__in=[Offer.Status.DRAFT, Offer.Status.PENDING_APPROVAL]).select_related("application__job", "signed_scan").defer("signed_scan__pdf")
+
+
+class AdminSignedOfferView(APIView):
+    permission_classes = [IsSuperAdminRole]
+
+    def post(self, request, offer_id):
+        scan = generics.get_object_or_404(SignedOfferScan, offer__public_id=offer_id)
+        write_audit(actor=request.user, action="SIGNED_OFFER_DOWNLOADED", entity="Offer", entity_id=offer_id)
+        return Response({"pdf": b64encode(scan.pdf).decode("ascii")}, headers={"Cache-Control": "private, no-store"})
+
+
+def read_signed_offer(upload):
+    if not upload or not 0 < upload.size <= 3 * 1024 * 1024:
+        raise serializers.ValidationError({"file": "Choose a signed PDF up to 3 MB."})
+    data = upload.read()
+    try:
+        if not data.startswith(b"%PDF-"):
+            raise ValueError
+        with pymupdf.open(stream=data, filetype="pdf") as pdf:
+            if pdf.needs_pass or not len(pdf):
+                raise ValueError
+    except (ValueError, RuntimeError, pymupdf.FileDataError) as exc:
+        raise serializers.ValidationError({"file": "Choose a readable PDF without password protection."}) from exc
+    return data
 
 
 class CandidateOfferDecisionView(APIView):
     permission_classes = [IsCandidate]
     decision = None
 
+    @transaction.atomic
     def post(self, request, offer_id):
+        # Match the application-first lock order used for HR revisions.
+        application = generics.get_object_or_404(
+            Application.objects.select_for_update(of=("self",)), candidate__user=request.user, offer__public_id=offer_id,
+        )
         offer = generics.get_object_or_404(
-            Offer.objects.select_related("application").filter(candidate__user=request.user),
+            Offer.objects.select_for_update(of=("self",)).filter(application=application, candidate__user=request.user).exclude(
+                status__in=[Offer.Status.DRAFT, Offer.Status.PENDING_APPROVAL]),
             public_id=offer_id,
         )
+        version = offer.letter_terms.get("revision", 1)
+        if str(request.data.get("revision", 1)) != str(version):
+            return Response({"detail": "The offer was revised. Reload and review the latest version."}, status=409)
+        if self.decision == "accept" and "file" in request.data:
+            if offer.status not in (Offer.Status.ISSUED, Offer.Status.VIEWED, Offer.Status.ACCEPTED):
+                return Response({"detail": "Signed uploads are locked for this offer."}, status=409)
+            if hasattr(offer, "signed_scan"):
+                return Response({"detail": "A signed copy was already received."}, status=409)
+            if offer.status != Offer.Status.ACCEPTED and offer.expires_at and offer.expires_at <= timezone.now():
+                return Response({"detail": "The offer response period has expired."}, status=409)
+            data = read_signed_offer(request.FILES.get("file"))
+            SignedOfferScan.objects.create(offer=offer, revision=version, pdf=data)
+            write_audit(actor=request.user, action="SIGNED_OFFER_UPLOADED", entity="Offer",
+                        entity_id=offer.public_id, metadata={"revision": version})
+            if offer.status == Offer.Status.ACCEPTED:
+                return Response(OfferSerializer(offer).data)
         if offer.status not in {Offer.Status.ISSUED, Offer.Status.VIEWED}:
             return Response({"detail": "This offer can no longer be changed."}, status=status.HTTP_409_CONFLICT)
         now = timezone.now()
@@ -441,6 +490,10 @@ class CandidateOfferDecisionView(APIView):
                 raise serializers.ValidationError({"signed_name": "Enter your full name to sign the offer."})
             if len(signed_name) > 160:
                 raise serializers.ValidationError({"signed_name": "The name must be 160 characters or fewer."})
+            place = request.data.get("signed_place")
+            if not isinstance(place, str) or not place.strip() or len(place.strip()) > 60:
+                raise serializers.ValidationError({"signed_place": "Enter the place of signing (up to 60 characters)."})
+            offer.signed_place = " ".join(place.split())
             offer.signed_name = signed_name
             offer.status, offer.accepted_at = Offer.Status.ACCEPTED, now
             application_status = Application.Status.OFFER_ACCEPTED

@@ -9,7 +9,9 @@ const tabs = [
   ["/candidate/applications", "Applications", BriefcaseBusiness],
   ["/candidate/notifications", "Updates", Bell],
   ["/candidate/events", "Events", CalendarDays],
+  ["/candidate/hr-documents", "HR documents", FileText],
   ["/candidate/documents", "Documents", FileText],
+  ["/candidate/offers", "Offer letters", FileText],
   ["/candidate/profile", "Profile", UserRound],
 ] as const;
 
@@ -19,6 +21,12 @@ export function CandidateProtected() {
   if (loading) return <div className="candidate-state" role="status">Checking your session…</div>;
   if (!user) return <Navigate to="/candidate/login" replace state={{ returnTo: location.pathname + location.search }} />;
   return <CandidateLayout />;
+}
+
+export function CandidateSupportLayout() {
+  const { user, loading } = useCandidateAuth();
+  if (loading) return <div className="candidate-state" role="status">Checking your session…</div>;
+  return user ? <CandidateLayout /> : <Outlet />;
 }
 
 function CandidateLayout() {
@@ -38,6 +46,7 @@ function CandidateLayout() {
       <PortalBrand to="/candidate/dashboard" label="SENZOFT" />
       <div className="candidate-user">
         <NavLink className="candidate-careers-link" to="/careers/openings">Careers</NavLink>
+        <NavLink className="candidate-btn secondary" to="/candidate/help" onClick={() => setMenuOpen(false)}>Help</NavLink>
         <NavLink className="candidate-notification-link" to="/candidate/notifications" onClick={() => setMenuOpen(false)} aria-label="Updates"><Bell /></NavLink>
         <span>{user?.first_name || user?.email}</span>
         <button className="candidate-icon" aria-label="Sign out" onClick={() => { logout(); navigate("/candidate/login", { replace: true }); }}><LogOut /></button>
