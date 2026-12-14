@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { GoogleTagManager } from "./GoogleTagManager";
 import { CookieBanner } from "./CookieBanner";
 import { CookiePreferences } from "./CookiePreferences";
 import { acceptedChoices, FALLBACK_VERSION, makeIdentifier, readConsent, rejectedChoices, storeConsent } from "./consent";
@@ -31,7 +32,7 @@ export function ConsentProvider({ children }: { children: ReactNode }) {
     void apiRequest("consent/", { method: "POST", body: JSON.stringify({ consent_identifier: value.identifier, functional: value.functional, analytics: value.analytics, marketing: value.marketing }) }).catch(() => undefined);
   };
   const context = { consent: validConsent, config, openPreferences: () => setManaging(true), save };
-  return <ConsentContext.Provider value={context}>{children}{ready && !validConsent && !managing && <CookieBanner acceptAll={() => save(acceptedChoices)} rejectOptional={() => save(rejectedChoices)} manage={() => setManaging(true)} />}{managing && <CookiePreferences config={config} initial={validConsent ?? rejectedChoices} onClose={() => setManaging(false)} onSave={save} />}</ConsentContext.Provider>;
+  return <ConsentContext.Provider value={context}><GoogleTagManager consent={ready ? validConsent : null} />{children}{ready && !validConsent && !managing && <CookieBanner acceptAll={() => save(acceptedChoices)} rejectOptional={() => save(rejectedChoices)} manage={() => setManaging(true)} />}{managing && <CookiePreferences config={config} initial={validConsent ?? rejectedChoices} onClose={() => setManaging(false)} onSave={save} />}</ConsentContext.Provider>;
 }
 
 export function useConsent() {

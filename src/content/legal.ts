@@ -36,7 +36,7 @@ export const privacy: Policy = {
     ],
     [
       "Optional cookies",
-      "Functional, analytics and marketing categories are optional. They cover convenience features, usage measurement and campaign measurement respectively. You can reject them or change individual choices using Cookie Preferences below. Clearing browser storage may sign you out or prompt you to choose again. Changing a preference does not remove records already processed.",
+      "Functional, analytics and marketing categories are optional. They cover convenience features, usage measurement and campaign measurement respectively. When you enable both analytics and marketing, public pages load Google Tag Manager. Google receives browser and network information when the script loads. Tags may use page visits, interactions and browser identifiers to measure usage and campaigns. We exclude the candidate and admin portals, Offer Studio and online application forms. You can reject optional cookies or change individual choices using Cookie Preferences below. Clearing browser storage may sign you out or prompt you to choose again. Changing a preference does not remove records already processed.",
     ],
     [
       "Your choices and consent",
