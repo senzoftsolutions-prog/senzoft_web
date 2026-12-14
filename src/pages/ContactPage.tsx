@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { BRAND_PAGE_METADATA } from "../seo/seo";
 import { FormEvent, useMemo, useState } from "react";
 import { Mail, MapPin, Phone, Send } from "lucide-react";
@@ -123,7 +124,7 @@ export default function ContactPage() {
               </div>
               <address className="reference-location company-address">
                 <MapPin className="text-brand-orange" aria-hidden="true" />
-                <span>{companyAddress.line1}<br />{companyAddress.line2}<br />{companyAddress.line3}</span>
+                <span><strong>Contact office</strong><br />{companyAddress.line1}<br />{companyAddress.line2}<br />{companyAddress.line3}</span>
               </address>
               <a href={companyGoogleProfile} target="_blank" rel="noreferrer">Find SENZOFT on Google</a>
             </div>
@@ -305,6 +306,7 @@ export default function ContactPage() {
                 {errors.consent && touched.consent && <span id="consent-error" className="field-error" role="alert">{errors.consent}</span>}
               </label>
 
+              <p className="reference-contact-full text-sm">Read our <Link className="underline" to="/privacy-policy" target="_blank" rel="noopener">privacy policy</Link> before submitting. Please leave out identity and payment details.</p>
               <button
                 disabled={busy}
                 className="btn btn-primary reference-contact-submit"

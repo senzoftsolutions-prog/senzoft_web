@@ -1,4 +1,6 @@
-import { companyEmail } from "../content/company";
+import { companyEmail, companyPhone, companyPhoneHref, companyCin, companyLegalName, registeredOffice } from "../content/company";
+import { privacy, terms } from "../content/legal";
+import { CookieSettingsButton } from "../features/consent/CookieSettingsButton";
 import { FormEvent, useState } from "react";
 import { Search as SearchIcon } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -101,59 +103,8 @@ const legal: Record<
   string,
   { title: string; description: string; sections: Array<[string, string]> }
 > = {
-  privacy: {
-    title: "Privacy policy",
-    description:
-      "How SENZOFT handles information submitted through this website.",
-    sections: [
-      [
-        "Information we collect",
-        "We collect information you choose to provide through enquiry and recruitment forms. Form details are submitted to our hosting provider for delivery to SENZOFT.",
-      ],
-      [
-        "How information will be used",
-        "Submitted details are used to respond to enquiries, evaluate expressions of career interest and protect the website.",
-      ],
-      [
-        "Your choices",
-        `You may contact SENZOFT to ask about your personal information. For enquiries about your information or to withdraw recruitment contact consent, email ${companyEmail}.`,
-      ],
-      [
-        "Video playback",
-        "Illustrative videos and their still images are served directly with this website. Playback does not require a third-party account.",
-      ],
-      [
-        "What to include in an enquiry",
-        "Share only the information needed to explain your request. Please do not include passwords, payment details, confidential client records or sensitive documents in the general enquiry form.",
-      ],
-    ],
-  },
-  terms: {
-    title: "Terms of use",
-    description: "Conditions for using the SENZOFT website.",
-    sections: [
-      [
-        "Website content",
-        "This website provides general information. Service information describes our capabilities and does not replace a written engagement agreement. Career discipline pages accept expressions of interest and do not promise an available vacancy.",
-      ],
-      [
-        "Intellectual property",
-        "SENZOFT names, marks and original website materials may not be reused without permission.",
-      ],
-      [
-        "External links",
-        "External resources may have their own terms and privacy practices.",
-      ],
-      [
-        "Illustrative media",
-        "Illustrative media supports the website's technology and collaboration themes. It does not identify SENZOFT employees, offices, clients or completed engagements.",
-      ],
-      [
-        "Service scope",
-        "Capability descriptions and example measures help frame a conversation. The scope, deliverables, responsibilities and commercial terms of an engagement are agreed separately.",
-      ],
-    ],
-  },
+  privacy,
+  terms,
   accessibility: {
     title: "Accessibility",
     description: "Our commitment to inclusive digital experiences.",
@@ -193,6 +144,7 @@ export function LegalPage({ type }: { type: keyof typeof legal }) {
       />
       <article className="section">
         <div className="container-shell max-w-3xl">
+          {type !== "accessibility" && <p className="mb-6 text-sm">Last updated <time dateTime="2026-12-14">14 December 2026</time></p>}
           <nav aria-label="On this page" className="mb-10 flex flex-wrap gap-3">
             {page.sections.map(([heading], i) => (
               <a
@@ -205,11 +157,26 @@ export function LegalPage({ type }: { type: keyof typeof legal }) {
             ))}
           </nav>
           {page.sections.map(([heading, text], i) => (
-            <section id={`policy-${i}`} className="mb-10" key={heading}>
+            <section id={`policy-${i}`} className="mb-10 scroll-mt-32" key={heading}>
               <h2 className="text-2xl font-bold">{heading}</h2>
               <p className="mt-3 leading-8 text-brand-muted">{text}</p>
+              {heading === "Optional cookies" && <div className="mt-3 underline"><CookieSettingsButton /></div>}
             </section>
           ))}
+          <section className="border-t border-black/15 pt-6 leading-8">
+            <h2 className="text-2xl font-bold">Contact SENZOFT</h2>
+            <address className="mt-3 not-italic">
+              {companyLegalName}<br />CIN {companyCin}<br />
+              Registered office: {registeredOffice}<br />
+              <a className="underline" href={`mailto:${companyEmail}`}>{companyEmail}</a> ?{" "}
+              <a className="underline" href={companyPhoneHref}>{companyPhone}</a>
+            </address>
+            <div className="mt-4 flex flex-wrap gap-5 underline">
+              {type !== "privacy" && <Link to="/privacy-policy">Privacy policy</Link>}
+              {type !== "terms" && <Link to="/terms-of-use">Terms of use</Link>}
+              <Link to="/contact">Contact form</Link>
+            </div>
+          </section>
         </div>
       </article>
     </>

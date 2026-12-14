@@ -368,7 +368,7 @@ export default function CandidateInterviewRoomPage() {
                 </li>
               </ul>
               <p className="interview-privacy-note">
-                Type your answers directly. Pasting text is disabled. Only the answer text is sent for recruiter review; camera video stays on your device.
+                Type your answers directly. Pasting text is disabled. Your responses, timing and session activity may be assessed automatically and reviewed by recruiters. Camera video stays on your device.
               </p>
               <label className="interview-consent">
                 <input

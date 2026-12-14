@@ -253,6 +253,7 @@ export default function CandidateApplyPage() {
                   </Link>
                 </div>
               )}
+              <p>Submitting shares your profile and CV with SENZOFT for recruitment. Read our <Link to="/privacy-policy" target="_blank" rel="noopener" className="underline">privacy policy</Link> and <Link to="/terms-of-use" target="_blank" rel="noopener" className="underline">terms of use</Link>.</p>
               <div className="candidate-form-actions">
                 <button
                   className="candidate-btn secondary"

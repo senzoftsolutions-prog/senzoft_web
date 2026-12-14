@@ -832,6 +832,7 @@ function ProfileEditor({
             <X />
           </button>
         </header>
+        <p>Only provide identification details needed for verification. Read our <Link to="/privacy-policy" target="_blank" rel="noopener" className="underline">privacy policy</Link> before saving.</p>
         <form onSubmit={save}>
           {error && (
             <p className="candidate-form-error" role="alert">
@@ -1365,6 +1366,7 @@ function BgvPanel({ dashboard }: { dashboard: CandidateDashboard }) {
         .
       </p>
       {message && <p role="status">{message}</p>}
+      <p>Upload only requested documents. Ask recruitment about an alternative or masked copy before sharing an identity document. <Link to="/privacy-policy" target="_blank" rel="noopener" className="underline">How we use your documents</Link></p>
       <Link className="candidate-btn secondary" to="/candidate/offers">Check offer status</Link>
       {documents.loading && <p>Loading documents…</p>}
       {documents.error && <p role="alert">{documents.error}</p>}
@@ -1637,6 +1639,7 @@ export function CandidateOfferDetailPage() {
             {state.data.signed_name && <p>Signed by {state.data.signed_name}{state.data.accepted_at ? ` on ${signingDate.format(new Date(state.data.accepted_at))}` : ""}{state.data.signed_place && ` in ${state.data.signed_place}`}</p>}
             {message && <p role="status">{message}</p>}
             {["ISSUED", "VIEWED"].includes(state.data.status) && <>
+              <p>Accepting records your name, signing date, place and offer version. <Link to="/privacy-policy" target="_blank" rel="noopener" className="underline">Privacy policy</Link> ? <Link to="/terms-of-use" target="_blank" rel="noopener" className="underline">Terms of use</Link></p>
               <label className="candidate-signature-field">
                 Type your full legal name to sign
                 <input type="text" autoComplete="name" required placeholder="Enter your full legal name"

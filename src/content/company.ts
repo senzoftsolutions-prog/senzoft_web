@@ -11,3 +11,7 @@ export const companyAddress = {
   line2: "200 Feet Radial Road, Zamin Pallavaram",
   line3: "Chennai, TN, 600044",
 } as const;
+
+export const companyCin = "U62013TN2026PTC200833";
+export const registeredOffice =
+  "No. 202/3, 8th Floor, 200 ft MMRD Road, Pallavaram, Tiruneermalai, Tambaram, Kanchipuram, Tamil Nadu 600044, India";
