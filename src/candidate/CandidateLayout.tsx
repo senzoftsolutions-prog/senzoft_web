@@ -1,3 +1,4 @@
+import { ProfileGuide } from "./ProfileGuide";
 import { useEffect, useState } from "react";
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Bell, BriefcaseBusiness, CalendarDays, FileText, LayoutDashboard, LogOut, Menu, UserRound, X } from "lucide-react";
@@ -58,6 +59,7 @@ function CandidateLayout() {
         {tabs.map(([to,text,Icon])=><NavLink key={to} to={to} onClick={() => setMenuOpen(false)} className={({isActive})=>isActive?"active":""}><Icon/><span>{text}</span></NavLink>)}
       </nav>
     </aside>
+    <ProfileGuide />
     <main className="candidate-main candidate-portal-main"><Outlet /></main>
   </div>;
 }

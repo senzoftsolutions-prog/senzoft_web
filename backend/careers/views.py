@@ -288,7 +288,12 @@ class CandidateMeView(generics.RetrieveUpdateAPIView):
             raise NotFound("Candidate profile could not be found.") from exc
 
     def perform_update(self, serializer):
-        profile = serializer.save()
+        profile = serializer.instance
+        email = serializers.EmailField(max_length=254).run_validation(self.request.data.get("email", profile.email))
+        if email != profile.email and email != self.request.user.email:
+            from .contact_email import verify_contact_email
+            verify_contact_email(profile, email, self.request.data)
+        profile = serializer.save(email=email)
         name_parts = profile.name.strip().split(None, 1)
         self.request.user.first_name = name_parts[0] if name_parts else ""
         self.request.user.last_name = name_parts[1] if len(name_parts) > 1 else ""

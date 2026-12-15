@@ -194,7 +194,11 @@ export type CandidateNotification = {
 export const getCandidateDashboard = () =>
   apiRequest<CandidateDashboard>("candidates/me/dashboard/");
 export const getProfile = () => apiRequest<CandidateProfile>("candidates/me/");
-export const updateProfile = (payload: Partial<CandidateProfile>) =>
+export const requestContactCode = (email: string) =>
+  apiRequest<{ challenge: string }>("candidates/me/contact-code/", {
+    method: "POST", body: JSON.stringify({ email }),
+  });
+export const updateProfile = (payload: Partial<CandidateProfile> & {email_code?: string; email_challenge?: string}) =>
   apiRequest<CandidateProfile>("candidates/me/", {
     method: "PATCH",
     body: JSON.stringify(payload),

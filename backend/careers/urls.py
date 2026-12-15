@@ -1,7 +1,9 @@
 from django.urls import path
+from .contact_email import ContactCodeView
 from .views import CandidateDashboardView, CandidateMeView, CandidateSupportRequestView, ContactEnquiryView, HRMSLegacyResumeView, HRMSLegacySnapshotView, PublicHRMSApplicationView, PublicJobDetailView, PublicJobListView
 
 urlpatterns = [
+    path("candidates/me/contact-code/", ContactCodeView.as_view()),
     path("contact/", ContactEnquiryView.as_view(), name="contact-enquiry"),
     path("careers/support/", CandidateSupportRequestView.as_view(), name="candidate-support"),
     path("jobs/", PublicJobListView.as_view(), name="job-list"),

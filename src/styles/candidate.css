@@ -4206,3 +4206,29 @@
 :is(.candidate-auth-form,.candidate-profile-modal) .candidate-field-error {
   display:block; color:#b42318; font-size:13px; line-height:1.45; font-weight:500;
 }
+
+.profile-guide {
+  width:min(540px,calc(100vw - 28px)); max-height:90dvh; overflow:auto;
+  margin:auto; padding:clamp(20px,4vw,32px); border:1px solid #dce4ef;
+  border-radius:22px; color:#19243d; background:#fff; box-shadow:0 24px 80px #101e3d33;
+}
+.profile-guide::backdrop { background:rgb(12 25 51 / 55%); backdrop-filter:blur(3px); }
+.profile-guide .candidate-kicker { margin:0 34px 10px 0; }
+.profile-guide h2 { font-weight:650; line-height:1.2; font-size:clamp(23px,4vw,30px); margin:0 0 10px; }
+.profile-guide h2 + p, .candidate-contact-email small { color:#54647b; line-height:1.5; font-size:14px; }
+.profile-guide-close { position:absolute; top:14px; right:14px; border:none; background:#f1f4f9; border-radius:50%; display:grid; place-items:center; width:34px; height:34px; cursor:pointer; }
+.profile-guide-close svg { width:18px; }
+.profile-checklist { padding:0; list-style:none; margin:16px 0; }
+.profile-checklist li { display:flex; gap:12px; padding:10px 0; align-items:flex-start; border-top:1px solid #e8edf4; }
+.profile-checklist svg { width:18px; height:18px; margin-top:2px; flex:none; color:#d45a0a; }
+.profile-checklist svg.done { color:#168253; }
+.profile-checklist strong { font-size:15px; }
+.profile-checklist span { display:block; color:#54647b; font-size:13px; line-height:1.5; }
+.profile-guide footer { display:flex; flex-wrap:wrap; gap:10px; justify-content:flex-end; }
+.candidate-contact-email { display:grid; gap:8px; }
+.candidate-contact-email button { justify-self:start; }
+.candidate-profile-modal label:has(:required) { position:relative; padding-left:10px; }
+.candidate-profile-modal label:has(:required)::before { content:"*"; position:absolute; top:0; left:0; color:#b42318; }
+@media(max-width:480px) {
+  .profile-guide footer .candidate-btn { flex:1 0 auto; padding-inline:10px; }
+}

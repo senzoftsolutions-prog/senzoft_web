@@ -1,3 +1,5 @@
+import { ProfileChecklist } from "../ProfileGuide";
+import { useCandidateAuth } from "../CandidateAuth";
 import { CandidateForm } from "./CandidateForm";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams, useNavigate, useParams } from "react-router-dom";
@@ -27,6 +29,7 @@ import {
   getCandidateDashboard,
   getOffer,
   getProfile,
+  requestContactCode,
   getResumeDownload,
   getBgvDocumentDownload,
   listApplications,
@@ -516,7 +519,12 @@ export function CandidateProfilePage() {
   const dashboard = useLoad<CandidateDashboard>(getCandidateDashboard);
   const [params] = useSearchParams();
   const jobId = params.get("apply");
-  const [editing, setEditing] = useState(Boolean(jobId));
+  const step = params.get("step");
+  const [editing, setEditing] = useState(step === "edit" || (Boolean(jobId) && step !== "resume"));
+  const loaded = Boolean(state.data && dashboard.data);
+  useEffect(() => {
+    if (loaded && step === "resume") document.getElementById("profile-resume")?.scrollIntoView({block:"center"});
+  }, [loaded, step]);
   return (
     <section>
       <CandidateState
@@ -534,6 +542,13 @@ export function CandidateProfilePage() {
               profile={state.data}
               completion={dashboard.data.profile_completion}
             />
+            {state.data.missing_application_fields.length > 0 && (
+              <section className="candidate-card">
+                <h2>Complete your profile before applying</h2>
+                <ProfileChecklist missing={state.data.missing_application_fields} />
+                {state.data.missing_application_fields.includes("resume") && <a className="candidate-text-link" href="#profile-resume">Go to resume upload</a>}
+              </section>
+            )}
             <div className="candidate-profile-actions">
               <button
                 className="candidate-btn primary"
@@ -702,6 +717,23 @@ function ProfileEditor({
 }) {
   const dialog = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState(profile);
+  const { user } = useCandidateAuth();
+  const [challenge, setChallenge] = useState("");
+  const [code, setCode] = useState("");
+  const [sending, setSending] = useState(false);
+  const [contactError, setContactError] = useState("");
+  const changed = draft.email.trim() !== profile.email && draft.email.trim() !== user?.email;
+  async function sendCode() {
+    setSending(true);
+    setContactError("");
+    try {
+      const result = await requestContactCode(draft.email.trim());
+      setChallenge(result.challenge);
+      setCode("");
+    } catch (reason) {
+      setContactError(reason instanceof Error ? reason.message : "Could not send the code.");
+    } finally { setSending(false); }
+  }
   const [attempted, setAttempted] = useState(false);
   const [skill, setSkill] = useState("");
   const [saving, setSaving] = useState(false);
@@ -774,6 +806,11 @@ function ProfileEditor({
   const needsWork = draft.experience_type === "EXPERIENCED" && !draft.experience.length;
   const save = async (event: FormEvent) => {
     event.preventDefault();
+    if (changed && !challenge) {
+      setContactError("Send a code to verify your new contact email.");
+      dialog.current?.querySelector<HTMLInputElement>('input[type="email"]')?.focus();
+      return;
+    }
     if (needsWork || !draft.education.length || (!draft.skills.length && !skill.trim())) {
       setError("Add the missing entries highlighted below.");
       dialog.current?.querySelector<HTMLElement>(".candidate-field-error")?.scrollIntoView({ block: "center" });
@@ -785,6 +822,9 @@ function ProfileEditor({
       onSaved(
         await updateProfile({
           name: draft.name,
+          email: draft.email.trim(),
+          email_code: changed ? code : undefined,
+          email_challenge: changed ? challenge : undefined,
           phone: draft.phone,
           location: draft.location,
           address_line1: draft.address_line1,
@@ -817,9 +857,14 @@ function ProfileEditor({
         }),
       );
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "Unable to save profile.",
-      );
+      const message = reason instanceof Error ? reason.message : "Unable to save profile.";
+      if (changed && message.includes("verification code")) {
+        setContactError(message);
+        dialog.current?.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')?.select();
+      } else {
+        setError(message);
+        dialog.current?.scrollTo({top: 0});
+      }
     } finally {
       setSaving(false);
     }
@@ -849,14 +894,28 @@ function ProfileEditor({
             <X />
           </button>
         </header>
-        <p>Only provide identification details needed for verification. Read our <Link to="/privacy-policy" target="_blank" rel="noopener" className="underline">privacy policy</Link> before saving.</p>
+        <p>Fields marked * are required. Read our <Link to="/privacy-policy" target="_blank" rel="noopener" className="underline">privacy policy</Link> before saving.</p>
         <CandidateForm onSubmitCapture={() => setAttempted(true)} onSubmit={save}>
           {error && (
             <p className="candidate-form-error" role="alert">
               {error}
             </p>
           )}
-          <ProfileFields draft={draft} set={set} />
+          <ProfileFields draft={draft} set={set} emailField={<div className="wide candidate-contact-email">
+            <label>Contact email
+              <input type="email" required maxLength={254} disabled={sending} value={draft.email} onChange={e => {
+                set("email", e.target.value); setChallenge(""); setContactError(""); setCode("");
+              }} />
+            </label>
+            <small>Your sign-in email stays {user?.email}.</small>
+            {changed && <button type="button" className="candidate-btn secondary" disabled={sending || saving} onClick={sendCode}>
+              {sending ? "Sending..." : challenge ? "Resend code" : "Send verification code"}
+            </button>}
+            {changed && challenge && <label>Enter the six-digit code sent to your new email
+              <input required pattern="[0-9]{6}" inputMode="numeric" maxLength={6} autoComplete="one-time-code" value={code} onChange={e => { setContactError(""); setCode(e.target.value.replace(/\D/g,"")); }} />
+            </label>}
+            {contactError && <p role="alert" className="candidate-field-error">{contactError}</p>}
+          </div>} />
           <EditorSection title="Skills">
             {attempted && !draft.skills.length && !skill.trim() && <p role="alert" className="candidate-field-error">Add at least one skill.</p>}
             <div className="candidate-skill-editor">
@@ -943,7 +1002,7 @@ function ProfileEditor({
             >
               Cancel
             </button>
-            <button className="candidate-btn primary" disabled={saving}>
+            <button className="candidate-btn primary" disabled={saving || sending}>
               {saving ? "Saving…" : "Save profile"}
             </button>
           </footer>
@@ -976,10 +1035,14 @@ function EditorSection({
     </section>
   );
 }
+const isIndia = (country: string) => ["india", "ind", "in"].includes((country || "").trim().toLowerCase());
+
 function ProfileFields({
+  emailField,
   draft,
   set,
 }: {
+  emailField: React.ReactNode;
   draft: CandidateProfile;
   set: (key: keyof CandidateProfile, value: unknown) => void;
 }) {
@@ -995,12 +1058,9 @@ function ProfileFields({
               onChange={(e) => set("name", e.target.value)}
             />
           </label>
+          {emailField}
           <label>
-            Email
-            <input disabled value={draft.email} />
-          </label>
-          <label>
-            Phone
+            Mobile number
             <input
               type="tel"
               required
@@ -1121,7 +1181,7 @@ function ProfileFields({
             <input
               autoComplete="postal-code"
               required
-              pattern={draft.country.trim().toLowerCase() === "india" ? "[1-9][0-9]{5}" : undefined} title="Enter a six-digit PIN code." maxLength={24} value={draft.postal_code}
+              pattern={isIndia(draft.country) ? "[1-9][0-9]{5}" : undefined} title="Enter a six-digit PIN code." maxLength={24} value={draft.postal_code}
               onChange={(e) => set("postal_code", e.target.value)}
             />
           </label>
@@ -1136,31 +1196,36 @@ function ProfileFields({
           </label>
         </div>
       </EditorSection>
-      <EditorSection title="Permanent address (as on Aadhaar)">
+      <EditorSection title="Permanent address">
+        <button type="button" className="candidate-btn secondary" onClick={() => {
+          for (const key of ["address_line1", "address_line2", "city", "state", "postal_code", "country"] as const)
+            set(`permanent_${key}`, draft[key]);
+        }}>Copy current address</button>
         <div className="candidate-editor-grid">
           <label className="wide">
             Address line 1
-            <input maxLength={255} value={draft.permanent_address_line1} onChange={(e) => set("permanent_address_line1", e.target.value)} />
+            <input maxLength={255} required value={draft.permanent_address_line1} onChange={(e) => set("permanent_address_line1", e.target.value)} />
           </label>
           <label className="wide">
             Address line 2
             <input maxLength={255} value={draft.permanent_address_line2} onChange={(e) => set("permanent_address_line2", e.target.value)} />
           </label>
-          <label>City<input maxLength={120} value={draft.permanent_city} onChange={(e) => set("permanent_city", e.target.value)} /></label>
-          <label>State / province<input maxLength={120} value={draft.permanent_state} onChange={(e) => set("permanent_state", e.target.value)} /></label>
-          <label>Postal code<input maxLength={24} value={draft.permanent_postal_code} onChange={(e) => set("permanent_postal_code", e.target.value)} /></label>
-          <label>Country<input maxLength={120} value={draft.permanent_country} onChange={(e) => set("permanent_country", e.target.value)} /></label>
+          <label>City<input maxLength={120} required value={draft.permanent_city} onChange={(e) => set("permanent_city", e.target.value)} /></label>
+          <label>State / province<input maxLength={120} required value={draft.permanent_state} onChange={(e) => set("permanent_state", e.target.value)} /></label>
+          <label>Postal code<input maxLength={24} required pattern={isIndia(draft.permanent_country) ? "[1-9][0-9]{5}" : undefined} title="Enter a six-digit PIN code." value={draft.permanent_postal_code} onChange={(e) => set("permanent_postal_code", e.target.value)} /></label>
+          <label>Country<input maxLength={120} required value={draft.permanent_country} onChange={(e) => set("permanent_country", e.target.value)} /></label>
         </div>
       </EditorSection>
       <EditorSection title="Identity information">
+        <p>{isIndia(draft.country) ? "Aadhaar and PAN are required for candidates based in India." : "Aadhaar and PAN are optional outside India."}</p>
         <div className="candidate-editor-grid">
           <label>
             Aadhaar number
-            <input inputMode="numeric" autoComplete="off" maxLength={12} pattern="[0-9]{12}" title="Enter a 12-digit Aadhaar number." value={draft.aadhaar_number} onChange={(e) => set("aadhaar_number", e.target.value)} />
+            <input inputMode="numeric" autoComplete="off" maxLength={12} pattern="[0-9]{12}" title="Enter a 12-digit Aadhaar number." required={isIndia(draft.country)} value={draft.aadhaar_number} onChange={(e) => set("aadhaar_number", e.target.value)} />
           </label>
           <label>
             PAN number
-            <input autoComplete="off" maxLength={10} pattern="[A-Z]{5}[0-9]{4}[A-Z]" title="Enter a PAN like ABCDE1234F." value={draft.pan_number} onChange={(e) => set("pan_number", e.target.value.toUpperCase())} />
+            <input autoComplete="off" maxLength={10} pattern="[A-Z]{5}[0-9]{4}[A-Z]" title="Enter a PAN like ABCDE1234F." required={isIndia(draft.country)} value={draft.pan_number} onChange={(e) => set("pan_number", e.target.value.toUpperCase())} />
           </label>
           <label className="candidate-checkbox-field">
             <input type="checkbox" checked={draft.passport_available} onChange={(e) => set("passport_available", e.target.checked)} />
@@ -1279,7 +1344,7 @@ function ResumePanel({
   };
   const exists = Object.keys(profile.resume_metadata).length > 0;
   return (
-    <section className="candidate-card candidate-resume-panel">
+    <section id="profile-resume" className="candidate-card candidate-resume-panel">
       <div>
         <p className="candidate-kicker">Supporting document</p>
         <h2>Résumé</h2>

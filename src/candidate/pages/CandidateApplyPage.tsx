@@ -1,3 +1,4 @@
+import { fieldLabel } from "../ProfileGuide";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { CheckCircle2, FileUp } from "lucide-react";
@@ -53,7 +54,7 @@ export default function CandidateApplyPage() {
     void load();
   }, [jobId]);
   const missing = profile?.missing_application_fields?.filter(key => key !== "resume")
-    .map(key => key.replace(/_/g, " ")) ?? ["profile verification"];
+    .map(fieldLabel) ?? ["profile verification"];
   const resume = profile?.resume_metadata;
   const external = job?.source === "HRMS";
   const oversized = external && Number(resume?.file_size) > 3 * 1024 * 1024;

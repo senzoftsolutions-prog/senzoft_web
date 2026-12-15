@@ -10,7 +10,14 @@ def application_fields(profile):
     }
     fields["name"] = len(profile.name.strip()) >= 2
     fields["phone"] = bool(re.fullmatch(r"\+?[0-9]{7,15}", re.sub(r"[ ()-]", "", profile.phone)))
-    if profile.country.strip().casefold() == "india":
+    for field in ("address_line1", "city", "state", "postal_code", "country"):
+        key = "permanent_" + field
+        fields[key] = bool(getattr(profile, key).strip())
+    if profile.permanent_country.strip().casefold() in ("india", "in", "ind"):
+        fields["permanent_postal_code"] = bool(re.fullmatch(r"[1-9][0-9]{5}", profile.permanent_postal_code.strip()))
+    if profile.country.strip().casefold() in ("india", "in", "ind"):
+        fields["aadhaar_number"] = bool(re.fullmatch(r"[0-9]{12}", profile.aadhaar_number))
+        fields["pan_number"] = bool(re.fullmatch(r"[A-Z]{5}[0-9]{4}[A-Z]", profile.pan_number))
         fields["postal_code"] = bool(re.fullmatch(r"[1-9][0-9]{5}", profile.postal_code.strip()))
     if profile.passport_available:
         fields["passport_number"] = bool(profile.passport_number.strip())

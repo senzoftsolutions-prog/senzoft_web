@@ -279,6 +279,10 @@ class RecruitmentFoundationTests(TestCase):
         self.candidate.state = "Tamil Nadu"
         self.candidate.country = "India"
         self.candidate.postal_code = "600001"
+        self.candidate.aadhaar_number = "123456789012"
+        self.candidate.pan_number = "ABCDE1234F"
+        for field in ("address_line1", "city", "state", "postal_code", "country"):
+            setattr(self.candidate, "permanent_" + field, getattr(self.candidate, field))
         self.candidate.professional_summary = "Junior developer"
         self.candidate.skills = ["Python"]
         self.candidate.education = [{"degree": "BSc", "institution": "Test College"}]

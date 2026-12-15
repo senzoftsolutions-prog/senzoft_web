@@ -87,6 +87,31 @@ class JobApiTests(TestCase):
         invalid = client.patch("/api/v1/candidates/me/", {"experience": [{"company": "SENZOFT"}]}, format="json")
         self.assertEqual(invalid.status_code, 400)
 
+    @patch("careers.contact_email.send_transactional_email", return_value=1)
+    def test_contact_email_requires_code_and_preserves_login(self, send):
+        user = User.objects.create_user(username="contact", email="login@example.com")
+        profile = CandidateProfile.objects.create(user=user, name="Test User", email=user.email, country="India")
+        client = APIClient()
+        client.force_authenticate(user)
+        url = "/api/v1/candidates/me/"
+        missing = client.get(url).data["missing_application_fields"]
+        self.assertIn("aadhaar_number", missing)
+        self.assertIn("pan_number", missing)
+        self.assertIn("permanent_city", missing)
+        data = {"email": "contact@example.com"}
+        self.assertEqual(client.patch(url, data, format="json").status_code, 400)
+        challenge = client.post(url + "contact-code/", data, format="json")
+        self.assertEqual(challenge.status_code, 200)
+        data["email_challenge"] = challenge.data["challenge"]
+        data["email_code"] = send.call_args.kwargs["highlight"]
+        self.assertEqual(client.patch(url, {**data, "email": "different@example.com"}, format="json").status_code, 400)
+        self.assertEqual(client.patch(url, data, format="json").status_code, 200)
+        user.refresh_from_db()
+        profile.refresh_from_db()
+        self.assertEqual(profile.email, data["email"])
+        self.assertEqual(user.email, "login@example.com")
+
+
 class CandidateSupportRequestTests(TestCase):
     def test_guest_can_submit_and_only_admin_can_read_the_request(self):
         client = APIClient()
