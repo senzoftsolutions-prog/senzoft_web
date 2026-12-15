@@ -270,6 +270,20 @@ class RecruitmentFoundationTests(TestCase):
         missing = client.post("/api/v1/applications/", {"job_id": self.job.public_id}, format="json")
         self.assertEqual(missing.status_code, 400)
         resume = self.add_uploaded_resume()
+        incomplete = client.post("/api/v1/applications/", {"job_id": self.job.public_id}, format="json")
+        self.assertEqual(incomplete.status_code, 400)
+        self.assertIn("profile", incomplete.data["error"]["details"])
+        self.candidate.phone = "+919876543210"
+        self.candidate.location = self.candidate.city = "Chennai"
+        self.candidate.address_line1 = "1 Test Street"
+        self.candidate.state = "Tamil Nadu"
+        self.candidate.country = "India"
+        self.candidate.postal_code = "600001"
+        self.candidate.professional_summary = "Junior developer"
+        self.candidate.skills = ["Python"]
+        self.candidate.education = [{"degree": "BSc", "institution": "Test College"}]
+        self.candidate.experience_type = "FRESHER"
+        self.candidate.save()
         response = client.post("/api/v1/applications/", {"job_id": self.job.public_id}, format="json")
         self.assertEqual(response.status_code, 201)
         application = Application.objects.get(public_id=response.data["id"])

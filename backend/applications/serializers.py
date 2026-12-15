@@ -124,6 +124,10 @@ class ApplicationSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 "resume_version": "Upload and verify your resume before submitting this application."
             })
+        from careers.completion import missing_application_fields
+        missing = missing_application_fields(candidate)
+        if missing:
+            raise serializers.ValidationError({"profile": "Complete your profile before applying: " + ", ".join(missing)})
         attrs["resume_version"] = {
             "document_id": resume.public_id,
             "file_name": resume.file_name,

@@ -110,7 +110,13 @@
   @media (max-width: 1100px) { .offer-workspace-grid { grid-template-columns: 350px minmax(0,1fr); } .offer-preview-pane { padding: 20px; } }
   @media (max-width: 950px) { .offer-workspace-grid { grid-template-columns: minmax(0,1fr); } .offer-toolbar { padding: 14px 18px; } .offer-workspace-links { padding-inline: 18px; } }
 }
-.hr-dashboard-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.hr-dashboard-heading { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:16px; }
+.hr-result-count { font-size:13px; color:#586480; }
+.hr-dashboard-heading .hr-candidate-search { position:relative; display:flex; align-items:center; margin-left:auto; width:min(100%,360px); }
+.hr-candidate-search svg { position:absolute; left:14px; color:#687491; pointer-events:none; }
+.hr-dashboard-heading .hr-candidate-search input { box-sizing:border-box; width:100%; min-width:0; padding:0 14px 0 40px; height:42px; background:white; border:1px solid #d0d5e3; border-radius:10px; font:inherit; font-size:14px; color:#192340; }
+.hr-candidate-search input:focus { outline:2px solid #52699f; outline-offset:2px; }
+@media (max-width:640px) { .hr-dashboard-heading .hr-candidate-search { width:100%; } }
 .hr-record-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:18px; margin-block:20px; }
 .hr-record-card { padding:20px; border:1px solid #e1ddec; border-radius:12px; background:#fff; }
 .hr-record-card h3 { margin:0; font-size:16px; color:#312e54; }
@@ -135,9 +141,7 @@
 
 .created-grid { clear:both; }
 .created-list { margin:18px auto; width:min(94%,1800px); color:#192340; }
-.created-list > :is(.hr-dashboard-heading,label,p) { display:inline-flex; align-items:center; gap:12px; margin:0 18px 16px 0; font-size:13px; }
 .created-list h2 { margin:0; font-size:18px; }
-.created-list input { padding:7px 12px; width:min(45vw,300px); border:1px solid #dcdde7; border-radius:10px; }
 .created-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
 .created-card { display:flex; flex-direction:column; background:white; border:1px solid #dcdde7; border-radius:18px; overflow:hidden; box-shadow:0 10px 30px #29244508; font-size:13px; }
 .created-card header { display:flex; gap:14px; align-items:center; padding:20px; border-bottom:1px solid #eeeef5; color:#70768b; font-size:12px; }

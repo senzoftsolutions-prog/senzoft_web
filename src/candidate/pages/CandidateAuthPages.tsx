@@ -1,10 +1,21 @@
-import { FormEvent, useState } from "react";
+import { CandidateForm } from "./CandidateForm";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, MailCheck } from "lucide-react";
 import { resendLoginCode, type AuthChallenge } from "../../services/api/auth";
 import { useCandidateAuth } from "../CandidateAuth";
 
+export function useVerificationFeedback() {
+  const [verified, setVerified] = useState(false);
+  const showSuccess = async () => {
+    setVerified(true);
+    await new Promise(resolve => window.setTimeout(resolve, 950));
+  };
+  return { verified, showSuccess };
+}
+
 export function CandidateLoginPage() {
+  const { verified, showSuccess } = useVerificationFeedback();
   const { user, login, verify } = useCandidateAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -40,7 +51,7 @@ export function CandidateLoginPage() {
     setSaving(true);
     setError("");
     try {
-      await verify(challenge.challenge_id, code);
+      await verify(challenge.challenge_id, code, showSuccess);
       const target = destination();
       sessionStorage.removeItem("candidate-return-to");
       navigate(target, { replace: true });
@@ -67,25 +78,26 @@ export function CandidateLoginPage() {
 
   if (challenge) return (
     <AuthShell title="Check your email" copy={`Enter the six-digit code sent to ${challenge.email}.`}>
-      <VerificationForm code={code} setCode={setCode} error={error} saving={saving} resending={resending}
+      <VerificationForm verified={verified} code={code} setCode={value => { setError(""); setCode(value); }} error={error} saving={saving} resending={resending}
         onSubmit={confirm} onResend={resend} onBack={() => { setChallenge(null); setCode(""); setError(""); }} />
     </AuthShell>
   );
 
   return (
     <AuthShell title="Welcome back" copy="Enter your registered email and we will send a secure one-time code.">
-      <form onSubmit={submit} className="candidate-auth-form" aria-busy={saving}>
+      <CandidateForm onSubmit={submit} className="candidate-auth-form" aria-busy={saving}>
         {error && <p className="candidate-form-error" role="alert">{error}</p>}
-        <label>Email<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-        <button className="candidate-btn primary" disabled={saving || !email.trim()}>
+        <label>Email<input type="email" pattern=".+@.+[.].+" title="Enter a complete email address." autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+        <button className="candidate-btn primary" disabled={saving}>
           {saving ? "Sending code..." : <>Email verification code <ArrowRight /></>}
         </button>
         <div className="candidate-auth-links"><span>New candidate? <Link to="/candidate/register" state={location.state}>Create an account</Link></span></div>
-      </form>
+      </CandidateForm>
     </AuthShell>
   );
 }
-export function VerificationForm({ code, setCode, error, saving, resending, onSubmit, onResend, onBack }: {
+export function VerificationForm({ verified, code, setCode, error, saving, resending, onSubmit, onResend, onBack }: {
+  verified: boolean;
   code: string;
   setCode: (value: string) => void;
   error: string;
@@ -95,16 +107,59 @@ export function VerificationForm({ code, setCode, error, saving, resending, onSu
   onResend: () => void;
   onBack?: () => void;
 }) {
-  const busy = saving || resending;
+  const busy = saving || resending || verified;
+  const boxes = useRef<Array<HTMLInputElement | null>>([]);
+  const [attempt, setAttempt] = useState(false);
+  const failed = attempt && Boolean(error);
+  useEffect(() => {
+    if (failed || !code) boxes.current[0]?.select();
+  }, [failed, code]);
+  function focus(index: number) {
+    boxes.current[Math.min(5, Math.max(0, index))]?.select();
+  }
+  function enter(index: number, raw: string) {
+    const digits = raw.replace(/\D/g, "").slice(0, 6);
+    if (!digits) return;
+    const start = digits.length === 6 ? 0 : Math.min(index, code.length);
+    setCode((code.slice(0, start) + digits + code.slice(start + digits.length)).slice(0, 6));
+    focus(start + digits.length);
+  }
   return (
-    <form onSubmit={onSubmit} className="candidate-auth-form candidate-verification-form" aria-busy={busy}>
+    <form onSubmit={event => { setAttempt(true); onSubmit(event); }} className="candidate-auth-form candidate-verification-form" aria-busy={busy}>
       <MailCheck className="verification-icon" aria-hidden="true" />
-      {error && <p className="candidate-form-error" role="alert">{error}</p>}
-      <label>Verification code
-        <input autoFocus className="verification-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" />
-      </label>
-      <button className="candidate-btn primary" disabled={busy || code.length !== 6}>{saving ? "Verifying..." : "Verify and continue"}</button>
-      <button className="candidate-btn secondary" type="button" disabled={busy} onClick={onResend}>{resending ? "Sending a new code..." : "Send a new code"}</button>
+      <div role="group" aria-label="Verification code" className={`candidate-otp ${verified ? "verified" : failed ? "failed" : ""}`}>
+        {Array.from({length: 6}, (_, index) => (
+          <input key={index} ref={element => { boxes.current[index] = element; }}
+            aria-label={`Digit ${index + 1} of 6`} aria-invalid={failed} aria-describedby="otp-status"
+            autoFocus={index === 0} inputMode="numeric" autoComplete={index === 0 ? "one-time-code" : "off"}
+            value={code[index] || ""} readOnly={busy} required
+            onFocus={event => event.target.select()} onClick={event => event.currentTarget.select()}
+            onPaste={event => { event.preventDefault(); enter(index, event.clipboardData.getData("text")); }}
+            onChange={event => {
+              const value = event.target.value;
+              if (!value) setCode(code.slice(0, index));
+              else enter(index, value);
+            }}
+            onKeyDown={event => {
+              if (busy) return;
+              if (event.key === "Backspace" || event.key === "Delete") {
+                event.preventDefault();
+                const target = Math.max(0, Math.min(index, code.length - 1));
+                setCode(code.slice(0, target));
+                focus(target);
+              } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                event.preventDefault();
+                focus(index + (event.key === "ArrowLeft" ? -1 : 1));
+              }
+            }}
+          />
+        ))}
+      </div>
+      <div id="otp-status" role="status" className={error ? "candidate-form-error" : ""}>
+        {verified ? "Code verified successfully" : error || (code.length < 6 ? "Enter all six digits." : "")}
+      </div>
+      <button className="candidate-btn primary" disabled={busy || code.length !== 6}>{verified ? "Verified" : saving ? "Verifying..." : "Verify and continue"}</button>
+      <button className="candidate-btn secondary" type="button" disabled={busy} onClick={() => { setAttempt(false); onResend(); focus(0); }}>{resending ? "Sending a new code..." : "Send a new code"}</button>
       {onBack && <button className="candidate-auth-back" type="button" disabled={busy} onClick={onBack}><ArrowLeft />Use another account</button>}
     </form>
   );

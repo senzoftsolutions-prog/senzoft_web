@@ -380,7 +380,7 @@ export function PublicJobDetailPage() {
         <Link to="/careers/openings">View open positions</Link>
       </div>
     );
-  const applyTo = job.source === "HRMS" ? "/careers/apply/" + job.id : tokenStore.access() ? "/candidate/apply/" + job.id : "/candidate/login";
+  const applyTo = job.source === "HRMS" && !tokenStore.access() ? "/careers/apply/" + job.id : tokenStore.access() ? "/candidate/apply/" + job.id : "/candidate/login";
   const apply = () => { if (job.source !== "HRMS" && !tokenStore.access()) sessionStorage.setItem("candidate-return-to", "/candidate/apply/" + job.id); };
   const locations = [job.location, ...job.additional_locations];
   const experience =

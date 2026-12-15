@@ -26,12 +26,18 @@ class JobAdminSerializer(serializers.ModelSerializer):
 
 
 class CandidateProfileSerializer(serializers.ModelSerializer):
+    missing_application_fields = serializers.SerializerMethodField()
+
+    def get_missing_application_fields(self, profile):
+        from .completion import missing_application_fields
+        return missing_application_fields(profile)
+
     id = serializers.CharField(source="public_id", read_only=True)
 
     class Meta:
         model = CandidateProfile
         exclude = ("user",)
-        read_only_fields = ("created_at", "updated_at")
+        read_only_fields = ("created_at", "updated_at", "email", "resume_metadata")
 
     def validate_skills(self, value):
         if not isinstance(value, list):

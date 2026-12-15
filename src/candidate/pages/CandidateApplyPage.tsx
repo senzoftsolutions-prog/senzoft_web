@@ -4,6 +4,7 @@ import { CheckCircle2, FileUp } from "lucide-react";
 import {
   completeResumeUpload,
   getProfile,
+  getResumeDownload,
   listApplications,
   requestResumeUpload,
   submitApplication,
@@ -11,7 +12,7 @@ import {
   type CandidateApplication,
   type CandidateProfile,
 } from "../../services/api/candidate";
-import { getPublishedJob, type ApiJob } from "../../services/api/jobs";
+import { getPublishedJob, submitPublicApplication, type ApiJob } from "../../services/api/jobs";
 import { CandidateState, CandidateStatus, formatDate } from "../CandidateUI";
 
 export default function CandidateApplyPage() {
@@ -21,6 +22,7 @@ export default function CandidateApplyPage() {
   const [profile, setProfile] = useState<CandidateProfile | null>(null);
   const [existing, setExisting] = useState<CandidateApplication | null>(null);
   const [submitted, setSubmitted] = useState<CandidateApplication | null>(null);
+  const [externalId, setExternalId] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingResume, setUploadingResume] = useState(false);
@@ -50,24 +52,36 @@ export default function CandidateApplyPage() {
   useEffect(() => {
     void load();
   }, [jobId]);
-  const missing = profile
-    ? [
-        ["phone", profile.phone],
-        ["location", profile.location],
-        ["professional summary", profile.professional_summary],
-        ["skills", profile.skills.length],
-        ["experience", profile.experience.length],
-        ["education", profile.education.length],
-      ]
-        .filter(([, value]) => !value)
-        .map(([name]) => name)
-    : [];
+  const missing = profile?.missing_application_fields?.filter(key => key !== "resume")
+    .map(key => key.replace(/_/g, " ")) ?? ["profile verification"];
+  const resume = profile?.resume_metadata;
+  const external = job?.source === "HRMS";
+  const oversized = external && Number(resume?.file_size) > 3 * 1024 * 1024;
+  const blocked = saving || uploadingResume || missing.length > 0 || !resume?.document_id || oversized;
   const submit = async () => {
-    if (!profile || saving) return;
+    if (!profile || !job || blocked) return;
     setSaving(true);
     setError("");
     try {
-      setSubmitted(await submitApplication(jobId, profile.resume_metadata));
+      if (external) {
+        const { download_url } = await getResumeDownload();
+        const response = await fetch(download_url);
+        if (!response.ok) throw new Error("Unable to open your resume. Please upload it again.");
+        const blob = await response.blob();
+        const result = await submitPublicApplication({
+          job_id: job.id, candidate_name: profile.name, candidate_email: profile.email,
+          candidate_phone: profile.phone, cover_letter: profile.professional_summary,
+          linkedin_url: profile.linkedin_url, portfolio_url: profile.portfolio_url,
+          current_role: profile.current_role, current_company: profile.experience[0]?.company || "",
+          website: "", resume_url: "",
+          resume_file: new File([blob], String(profile.resume_metadata.file_name), {
+            type: String(profile.resume_metadata.mime_type || blob.type),
+          }),
+        });
+        setExternalId(result.id);
+      } else {
+        setSubmitted(await submitApplication(jobId, profile.resume_metadata));
+      }
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -93,6 +107,14 @@ export default function CandidateApplyPage() {
       setUploadingResume(false);
     }
   };
+  if (externalId) return (
+    <article className="candidate-card submitted" role="status">
+      <h1>Application submitted</h1>
+      <p>{job?.title}</p>
+      <p>Application ID: {externalId}</p>
+      <Link className="candidate-btn primary" to="/candidate/dashboard">Back to dashboard</Link>
+    </article>
+  );
   if (submitted)
     return (
       <section>
@@ -159,7 +181,7 @@ export default function CandidateApplyPage() {
       </header>
       <CandidateState
         loading={loading}
-        error={error}
+        error={!job || !profile ? error : ""}
         empty={!job || !profile}
         onRetry={load}
       >
@@ -208,7 +230,7 @@ export default function CandidateApplyPage() {
                 <h2>Resume and history</h2>
                 <p>
                   Resume:{" "}
-                  {Object.keys(profile.resume_metadata).length
+                  {resume?.document_id
                     ? String(
                         profile.resume_metadata.file_name || "Metadata on file",
                       )
@@ -223,7 +245,7 @@ export default function CandidateApplyPage() {
                   <FileUp />
                   {uploadingResume
                     ? "Uploading resume…"
-                    : Object.keys(profile.resume_metadata).length
+                    : resume?.document_id
                       ? "Replace resume"
                       : "Upload resume (required)"}
                   <input
@@ -235,10 +257,11 @@ export default function CandidateApplyPage() {
                   />
                 </label>
               </article>
-              {!Object.keys(profile.resume_metadata).length && (
+              {oversized && <p className="candidate-form-error" role="alert">Replace your resume with a file up to 3 MB for this role.</p>}
+              {!resume?.document_id && (
                 <div className="candidate-warning" role="alert">
                   <strong>A resume is required before applying.</strong>
-                  <p>Upload a PDF, DOC, or DOCX file up to 10 MB.</p>
+                  <p>Upload a PDF, DOC, or DOCX file up to {external ? 3 : 10} MB.</p>
                 </div>
               )}
               {missing.length > 0 && (
@@ -246,7 +269,7 @@ export default function CandidateApplyPage() {
                   <strong>Complete your profile before applying.</strong>
                   <p>Missing: {missing.join(", ")}.</p>
                   <Link
-                    to="/candidate/profile"
+                    to={`/candidate/profile?apply=${encodeURIComponent(jobId)}`}
                     className="candidate-btn secondary"
                   >
                     Edit profile
@@ -254,6 +277,7 @@ export default function CandidateApplyPage() {
                 </div>
               )}
               <p>Submitting shares your profile and CV with SENZOFT for recruitment. Read our <Link to="/privacy-policy" target="_blank" rel="noopener" className="underline">privacy policy</Link> and <Link to="/terms-of-use" target="_blank" rel="noopener" className="underline">terms of use</Link>.</p>
+              {error && <p className="candidate-form-error" role="alert">{error}</p>}
               <div className="candidate-form-actions">
                 <button
                   className="candidate-btn secondary"
@@ -263,13 +287,13 @@ export default function CandidateApplyPage() {
                 </button>
                 <Link
                   className="candidate-btn secondary"
-                  to="/candidate/profile"
+                  to={`/candidate/profile?apply=${encodeURIComponent(jobId)}`}
                 >
                   Edit profile
                 </Link>
                 <button
                   className="candidate-btn primary"
-                  disabled={saving || uploadingResume || missing.length > 0 || !Object.keys(profile.resume_metadata).length}
+                  disabled={blocked}
                   onClick={() => void submit()}
                 >
                   {saving ? "Submitting…" : "Submit application"}

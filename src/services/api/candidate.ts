@@ -2,6 +2,7 @@ import { apiRequest } from "./client";
 import type { Paginated } from "./jobs";
 
 export type CandidateProfile = {
+  missing_application_fields: string[];
   id: string;
   name: string;
   email: string;

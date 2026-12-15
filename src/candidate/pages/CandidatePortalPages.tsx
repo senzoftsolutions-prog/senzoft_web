@@ -1,5 +1,6 @@
+import { CandidateForm } from "./CandidateForm";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useSearchParams, useNavigate, useParams } from "react-router-dom";
 import { OfferLetter, type OfferLetterData } from "../../components/OfferLetter";
 import {
   ArrowRight,
@@ -148,7 +149,7 @@ function ProfileHero({
       {completion !== undefined && (
         <div className="candidate-completion">
           <strong>{completion}%</strong>
-          <span>Profile complete</span>
+          <span>{completion === 100 ? "Profile complete" : "Profile completion"}</span>
         </div>
       )}
     </section>
@@ -211,6 +212,11 @@ export function CandidateDashboardPage() {
                 </div>
                 <Link className="candidate-text-link" to="/careers/openings">View careers page <ArrowRight /></Link>
               </div>
+              {dashboard.data.profile_completion < 100 && (
+                <p className="candidate-warning">
+                  <Link className="candidate-text-link" to="/candidate/profile">Complete your profile</Link> and upload your resume before submitting an application.
+                </p>
+              )}
               {openings.loading && <p>Loading current openings…</p>}
               {openings.error && <div role="alert"><p>{openings.error}</p><button className="candidate-btn secondary" onClick={() => void openings.load()}>Try again</button></div>}
               {openings.data && (openings.data.length ? <div className="candidate-openings-list">{openings.data.map((job) => <CandidateOpeningCard key={job.id} job={job} />)}</div> : <p>There are no current openings right now. Check back soon.</p>)}
@@ -324,7 +330,10 @@ function CandidateOpeningCard({ job }: { job: ApiJob }) {
         <p>{job.department} · {job.location} · {label(job.work_mode)} · {experience}</p>
         {job.application_deadline && <small>Apply by {formatDate(job.application_deadline)}</small>}
       </div>
-      <Link className="candidate-btn primary" to={`/careers/openings/${job.id}`}>View role</Link>
+      <div className="candidate-role-actions">
+        <Link className="candidate-btn secondary" to={`/careers/openings/${job.id}`}>View role</Link>
+        <Link className="candidate-btn primary" aria-label={`Apply for ${job.title}`} to={`/candidate/apply/${job.id}`}>Apply</Link>
+      </div>
     </article>
   );
 }
@@ -505,7 +514,9 @@ export function CandidateEventsPage() {
 export function CandidateProfilePage() {
   const state = useLoad<CandidateProfile>(getProfile);
   const dashboard = useLoad<CandidateDashboard>(getCandidateDashboard);
-  const [editing, setEditing] = useState(false);
+  const [params] = useSearchParams();
+  const jobId = params.get("apply");
+  const [editing, setEditing] = useState(Boolean(jobId));
   return (
     <section>
       <CandidateState
@@ -531,9 +542,8 @@ export function CandidateProfilePage() {
                 <Pencil />
                 Edit profile
               </button>
-              <Link className="candidate-btn secondary" to="/careers/openings">
-                Browse open positions
-              </Link>
+              {jobId ? <Link className="candidate-btn secondary" to={`/candidate/apply/${encodeURIComponent(jobId)}`}>Return to application</Link>
+                : <Link className="candidate-btn secondary" to="/careers/openings">Browse open positions</Link>}
             </div>
             <ProfileSummary profile={state.data} />
             <ResumePanel profile={state.data} onChanged={state.load} />
@@ -692,6 +702,7 @@ function ProfileEditor({
 }) {
   const dialog = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState(profile);
+  const [attempted, setAttempted] = useState(false);
   const [skill, setSkill] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -760,8 +771,14 @@ function ProfileEditor({
       kind,
       draft[kind].filter((_, i) => i !== index),
     );
+  const needsWork = draft.experience_type === "EXPERIENCED" && !draft.experience.length;
   const save = async (event: FormEvent) => {
     event.preventDefault();
+    if (needsWork || !draft.education.length || (!draft.skills.length && !skill.trim())) {
+      setError("Add the missing entries highlighted below.");
+      dialog.current?.querySelector<HTMLElement>(".candidate-field-error")?.scrollIntoView({ block: "center" });
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -792,7 +809,7 @@ function ProfileEditor({
           relevant_years_experience: draft.relevant_years_experience,
           relevant_experience_summary: draft.relevant_experience_summary,
           professional_summary: draft.professional_summary,
-          skills: draft.skills,
+          skills: skill.trim() ? [...draft.skills, skill.trim()] : draft.skills,
           experience: draft.experience,
           education: draft.education,
           linkedin_url: draft.linkedin_url,
@@ -833,7 +850,7 @@ function ProfileEditor({
           </button>
         </header>
         <p>Only provide identification details needed for verification. Read our <Link to="/privacy-policy" target="_blank" rel="noopener" className="underline">privacy policy</Link> before saving.</p>
-        <form onSubmit={save}>
+        <CandidateForm onSubmitCapture={() => setAttempted(true)} onSubmit={save}>
           {error && (
             <p className="candidate-form-error" role="alert">
               {error}
@@ -841,6 +858,7 @@ function ProfileEditor({
           )}
           <ProfileFields draft={draft} set={set} />
           <EditorSection title="Skills">
+            {attempted && !draft.skills.length && !skill.trim() && <p role="alert" className="candidate-field-error">Add at least one skill.</p>}
             <div className="candidate-skill-editor">
               <div className="candidate-chips">
                 {draft.skills.map((item) => (
@@ -890,6 +908,7 @@ function ProfileEditor({
             title="Work experience"
             action={() => addRow("experience")}
           >
+            {attempted && needsWork && <p role="alert" className="candidate-field-error">Add your work experience.</p>}
             {draft.experience.map((row, index) => (
               <HistoryEditor
                 key={index}
@@ -903,6 +922,7 @@ function ProfileEditor({
             ))}
           </EditorSection>
           <EditorSection title="Education" action={() => addRow("education")}>
+            {attempted && !draft.education.length && <p role="alert" className="candidate-field-error">Add your education.</p>}
             {draft.education.map((row, index) => (
               <HistoryEditor
                 key={index}
@@ -927,7 +947,7 @@ function ProfileEditor({
               {saving ? "Saving…" : "Save profile"}
             </button>
           </footer>
-        </form>
+        </CandidateForm>
       </div>
     </div>
   );
@@ -971,7 +991,7 @@ function ProfileFields({
             Full name
             <input
               required
-              value={draft.name}
+              maxLength={200} minLength={2} pattern=".*[^ ].*[^ ].*" title="Enter at least two characters." value={draft.name}
               onChange={(e) => set("name", e.target.value)}
             />
           </label>
@@ -984,14 +1004,14 @@ function ProfileFields({
             <input
               type="tel"
               required
-              value={draft.phone}
-              onChange={(e) => set("phone", e.target.value)}
+              pattern="[+]?[0-9]{7,15}" title="Enter 7 to 15 digits, optionally starting with +." value={draft.phone}
+              onChange={(e) => set("phone", e.target.value.replace(/[ ()-]/g, ""))}
             />
           </label>
           <label>
             Location
             <input
-              value={draft.location}
+              required maxLength={160} value={draft.location}
               onChange={(e) => set("location", e.target.value)}
             />
           </label>
@@ -1014,7 +1034,7 @@ function ProfileFields({
           <label>
             Current role
             <input
-              value={draft.current_role}
+              required={draft.experience_type === "EXPERIENCED"} maxLength={160} value={draft.current_role}
               onChange={(e) => set("current_role", e.target.value)}
             />
           </label>
@@ -1045,7 +1065,7 @@ function ProfileFields({
             LinkedIn URL
             <input
               type="url"
-              value={draft.linkedin_url}
+              pattern="https?://.+" title="Use a URL starting with https:// or http://." maxLength={200} value={draft.linkedin_url}
               onChange={(e) => set("linkedin_url", e.target.value)}
             />
           </label>
@@ -1053,7 +1073,7 @@ function ProfileFields({
             Portfolio URL
             <input
               type="url"
-              value={draft.portfolio_url}
+              pattern="https?://.+" title="Use a URL starting with https:// or http://." maxLength={200} value={draft.portfolio_url}
               onChange={(e) => set("portfolio_url", e.target.value)}
             />
           </label>
@@ -1066,7 +1086,7 @@ function ProfileFields({
             <input
               autoComplete="address-line1"
               required
-              value={draft.address_line1}
+              maxLength={255} value={draft.address_line1}
               onChange={(e) => set("address_line1", e.target.value)}
             />
           </label>
@@ -1074,7 +1094,7 @@ function ProfileFields({
             Address line 2
             <input
               autoComplete="address-line2"
-              value={draft.address_line2}
+              maxLength={255} value={draft.address_line2}
               onChange={(e) => set("address_line2", e.target.value)}
             />
           </label>
@@ -1083,7 +1103,7 @@ function ProfileFields({
             <input
               autoComplete="address-level2"
               required
-              value={draft.city}
+              maxLength={120} value={draft.city}
               onChange={(e) => set("city", e.target.value)}
             />
           </label>
@@ -1092,7 +1112,7 @@ function ProfileFields({
             <input
               autoComplete="address-level1"
               required
-              value={draft.state}
+              maxLength={120} value={draft.state}
               onChange={(e) => set("state", e.target.value)}
             />
           </label>
@@ -1101,7 +1121,7 @@ function ProfileFields({
             <input
               autoComplete="postal-code"
               required
-              value={draft.postal_code}
+              pattern={draft.country.trim().toLowerCase() === "india" ? "[1-9][0-9]{5}" : undefined} title="Enter a six-digit PIN code." maxLength={24} value={draft.postal_code}
               onChange={(e) => set("postal_code", e.target.value)}
             />
           </label>
@@ -1110,7 +1130,7 @@ function ProfileFields({
             <input
               autoComplete="country-name"
               required
-              value={draft.country}
+              maxLength={120} value={draft.country}
               onChange={(e) => set("country", e.target.value)}
             />
           </label>
@@ -1120,27 +1140,27 @@ function ProfileFields({
         <div className="candidate-editor-grid">
           <label className="wide">
             Address line 1
-            <input value={draft.permanent_address_line1} onChange={(e) => set("permanent_address_line1", e.target.value)} />
+            <input maxLength={255} value={draft.permanent_address_line1} onChange={(e) => set("permanent_address_line1", e.target.value)} />
           </label>
           <label className="wide">
             Address line 2
-            <input value={draft.permanent_address_line2} onChange={(e) => set("permanent_address_line2", e.target.value)} />
+            <input maxLength={255} value={draft.permanent_address_line2} onChange={(e) => set("permanent_address_line2", e.target.value)} />
           </label>
-          <label>City<input value={draft.permanent_city} onChange={(e) => set("permanent_city", e.target.value)} /></label>
-          <label>State / province<input value={draft.permanent_state} onChange={(e) => set("permanent_state", e.target.value)} /></label>
-          <label>Postal code<input value={draft.permanent_postal_code} onChange={(e) => set("permanent_postal_code", e.target.value)} /></label>
-          <label>Country<input value={draft.permanent_country} onChange={(e) => set("permanent_country", e.target.value)} /></label>
+          <label>City<input maxLength={120} value={draft.permanent_city} onChange={(e) => set("permanent_city", e.target.value)} /></label>
+          <label>State / province<input maxLength={120} value={draft.permanent_state} onChange={(e) => set("permanent_state", e.target.value)} /></label>
+          <label>Postal code<input maxLength={24} value={draft.permanent_postal_code} onChange={(e) => set("permanent_postal_code", e.target.value)} /></label>
+          <label>Country<input maxLength={120} value={draft.permanent_country} onChange={(e) => set("permanent_country", e.target.value)} /></label>
         </div>
       </EditorSection>
       <EditorSection title="Identity information">
         <div className="candidate-editor-grid">
           <label>
             Aadhaar number
-            <input inputMode="numeric" autoComplete="off" maxLength={12} value={draft.aadhaar_number} onChange={(e) => set("aadhaar_number", e.target.value)} />
+            <input inputMode="numeric" autoComplete="off" maxLength={12} pattern="[0-9]{12}" title="Enter a 12-digit Aadhaar number." value={draft.aadhaar_number} onChange={(e) => set("aadhaar_number", e.target.value)} />
           </label>
           <label>
             PAN number
-            <input autoComplete="off" maxLength={10} value={draft.pan_number} onChange={(e) => set("pan_number", e.target.value.toUpperCase())} />
+            <input autoComplete="off" maxLength={10} pattern="[A-Z]{5}[0-9]{4}[A-Z]" title="Enter a PAN like ABCDE1234F." value={draft.pan_number} onChange={(e) => set("pan_number", e.target.value.toUpperCase())} />
           </label>
           <label className="candidate-checkbox-field">
             <input type="checkbox" checked={draft.passport_available} onChange={(e) => set("passport_available", e.target.checked)} />
@@ -1149,7 +1169,7 @@ function ProfileFields({
           {draft.passport_available && (
             <label>
               Passport number
-              <input autoComplete="off" value={draft.passport_number} onChange={(e) => set("passport_number", e.target.value.toUpperCase())} />
+              <input autoComplete="off" required maxLength={20} value={draft.passport_number} onChange={(e) => set("passport_number", e.target.value.toUpperCase())} />
             </label>
           )}
         </div>

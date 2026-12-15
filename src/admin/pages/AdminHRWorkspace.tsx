@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import { CreatedOfferCard } from "./CreatedOfferCard";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -50,7 +51,7 @@ function HRWorkspace({ section, documentId }: { section: string; documentId?: st
       void request.then(data => {
         if (!active) return;
         setCount(data.count); setNext(Boolean(data.next));
-        if (offerHistory || creating) setOffers(data.results as SavedOffer[]);
+        if (offerHistory || creating) setOffers(current => page === 1 ? data.results as SavedOffer[] : current.concat(data.results as SavedOffer[]));
         else setRecords(data.results as HRDocument[]);
       }).catch(reason => { if (active) setError(reason.message); });
     }, 250);
@@ -113,13 +114,24 @@ function HRWorkspace({ section, documentId }: { section: string; documentId?: st
       </div></aside>
       <main className="offer-preview-pane"><div className="offer-preview-heading"><h2>Document preview</h2><span>{dirty ? "Save changes to update the preview" : "Scroll to review"}</span></div>{record ? <HRDocumentPreview record={record} /> : <p>Save the draft to preview the document.</p>}</main>
     </div> : <section className={offerHistory ? "created-list" : "offer-form-card hr-dashboard"}>
-      <div className="hr-dashboard-heading"><h2>{creating ? "Select an accepted offer" : titles[section]}</h2>{!offerHistory && !creating && <button className="offer-button" onClick={() => { setCreating(true); setPage(1); setSearch(""); }}>Create {kind.toLowerCase().replace("_", " ")}</button>}</div>
-      <label>Search candidates<input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} /></label>
-      <p>{count} records</p>
+      <div className="hr-dashboard-heading">
+        <h2>{creating ? "Select an accepted offer" : titles[section]}</h2>
+        <span className="hr-result-count" aria-live="polite">{count} {count === 1 ? "record" : "records"}</span>
+        <label className="hr-candidate-search">
+          <Search size={17} aria-hidden="true" />
+          <input type="search" aria-label="Search candidates" placeholder="Search candidates"
+            value={search} onChange={event => { setSearch(event.target.value); setPage(1); setNext(false); }} />
+        </label>
+        {!offerHistory && !creating && <button className="offer-button" onClick={() => { setCreating(true); setPage(1); setSearch(""); }}>Create {kind.toLowerCase().replace("_", " ")}</button>}
+      </div>
       {offerHistory ? <div className="created-grid">{offers.map(offer => <CreatedOfferCard key={offer.id} offer={offer}
         onIssued={issued => setOffers(current => current.map(item => item.id === issued.id ? issued : item))} />)}</div> : <div className="hr-record-grid">{offerHistory || creating ? offers.map(offer => <article className="hr-record-card" key={offer.id}><h3>{offer.candidate_name}</h3><p>{offer.job_title}</p><p>{offer.status.replaceAll("_", " ")}</p>{creating ? <button className="offer-button secondary" onClick={() => choose(offer)}>Use this offer</button> : <Link className="offer-button secondary" to={`/offer-app/${offer.application_id}`}>Open offer</Link>}</article>) : records.map(item => <article className="hr-record-card" key={item.id}><h3>{item.candidate_name}</h3><p>{item.job_title}</p><p>{item.status.replaceAll("_", " ")}</p><p>{item.details.reference}</p><Link className="offer-button secondary" to={`/offer-app/workflows/${section}/${item.id}`}>Open document</Link></article>)}</div>}
       {!count && <p>No matching records.</p>}
-      <div className="offer-actions"><button className="offer-button secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page}</span><button className="offer-button secondary" disabled={!next} onClick={() => setPage(page + 1)}>Next</button></div>
+      {offerHistory ? next && (
+        <button className="offer-button secondary" onClick={() => { setNext(false); setPage(page + 1); }}>Load more offers</button>
+      ) : (page > 1 || next) && (
+        <div className="offer-actions"><button className="offer-button secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page}</span><button className="offer-button secondary" disabled={!next} onClick={() => setPage(page + 1)}>Next</button></div>
+      )}
     </section>}
   </section>;
 }

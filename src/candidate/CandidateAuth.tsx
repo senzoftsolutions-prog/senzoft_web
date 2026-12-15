@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { getCurrentUser, requestLoginCode, signOut, verifyLoginCode, type AuthChallenge, type CurrentUser } from "../services/api/auth";
 import { SESSION_EXPIRED_EVENT, tokenStore } from "../services/api/client";
 
-type CandidateAuthValue = { user: CurrentUser | null; loading: boolean; login: (email: string) => Promise<AuthChallenge>; verify: (challengeId: string, code: string) => Promise<void>; logout: () => void; restore: () => Promise<void> };
+type CandidateAuthValue = { user: CurrentUser | null; loading: boolean; login: (email: string) => Promise<AuthChallenge>; verify: (challengeId: string, code: string, onVerified?: () => Promise<void>) => Promise<void>; logout: () => void; restore: () => Promise<void> };
 const CandidateAuthContext = createContext<CandidateAuthValue | null>(null);
 
 export function CandidateAuthProvider({ children }: { children: ReactNode }) {
@@ -22,13 +22,14 @@ export function CandidateAuthProvider({ children }: { children: ReactNode }) {
   };
   useEffect(() => { void restore(); }, []);
   const login = (email: string) => requestLoginCode(email, "candidate");
-  const verify = async (challengeId: string, code: string) => {
+  const verify = async (challengeId: string, code: string, onVerified?: () => Promise<void>) => {
     const verified = await verifyLoginCode(challengeId, code);
     const candidate = verified.user ?? (await getCurrentUser()).data;
     if (candidate.role !== "CANDIDATE") {
       signOut();
       throw new Error("This account does not have candidate portal access.");
     }
+    await onVerified?.();
     setUser(candidate);
     setLoading(false);
   };

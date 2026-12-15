@@ -4163,3 +4163,46 @@
 .signed-upload input[hidden] { display:none; }
 .signed-upload [role=alert] { color:#a42a13; }
 @media(max-width:520px) { .signed-upload .candidate-btn { width:100%; } }
+
+.candidate-role-actions { display:flex; gap:10px; flex-shrink:0; flex-wrap:wrap; }
+.candidate-auth-panel, .candidate-auth-card, .candidate-verification-form { min-width:0; }
+.candidate-otp { min-width:0; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:clamp(4px,1vw,10px); }
+.candidate-verification-form .candidate-otp input {
+  min-width:0; width:100%; padding:0; text-align:center; font-size:clamp(20px,5vw,26px);
+  height:clamp(44px,12vw,60px); border:2px solid #d4dceb; border-radius:12px;
+  font-weight:650; font-variant-numeric:tabular-nums;
+}
+.candidate-otp input:focus { outline:2px solid #e56516; outline-offset:2px; }
+.candidate-otp.verified { --ink:#087447; --tint:#eafbf2; }
+.candidate-otp.failed { --ink:#b42318; --tint:#fff1f0; }
+.candidate-verification-form .candidate-otp:is(.failed,.verified) input {
+  background:var(--tint); border-color:var(--ink); color:var(--ink); outline:none;
+  animation:candidate-otp-turn .52s cubic-bezier(.3,.05,.18,1) both;
+}
+.candidate-otp input:nth-child(2) { --delay:40ms; }
+.candidate-otp input:nth-child(3) { --delay:80ms; }
+.candidate-otp input:nth-child(4) { --delay:120ms; }
+.candidate-otp input:nth-child(5) { --delay:160ms; }
+.candidate-otp input:nth-child(6) { --delay:200ms; }
+.candidate-verification-form .candidate-otp:is(.failed,.verified) input { animation-delay:var(--delay,0ms); }
+@keyframes candidate-otp-turn {
+  0% { transform:rotate(0); }
+  50% { transform:rotate(180deg) scale(.76); }
+  100% { transform:rotate(360deg); }
+}
+#otp-status { text-align:center; font-size:14px; min-height:22px; }
+.candidate-otp:is(.verified,.failed) + #otp-status { font-weight:600; color:#b42318; }
+.candidate-otp.verified + #otp-status { color:#087447; }
+@media(prefers-reduced-motion:reduce) {
+  .candidate-verification-form .candidate-otp:is(.failed,.verified) input { animation:none; }
+}
+@media(max-width:700px) {
+  .candidate-role-actions { width:100%; display:grid; grid-template-columns:1fr 1fr; }
+}
+
+:is(.candidate-auth-form,.candidate-profile-modal) :is(input,select,textarea)[aria-invalid="true"] {
+  border-color:#bd281d; box-shadow:0 0 0 2px #bd281d1a; background-color:#fff8f7;
+}
+:is(.candidate-auth-form,.candidate-profile-modal) .candidate-field-error {
+  display:block; color:#b42318; font-size:13px; line-height:1.45; font-weight:500;
+}
