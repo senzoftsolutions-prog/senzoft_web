@@ -1,5 +1,4 @@
 import json
-from html import escape
 from email.utils import parseaddr
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -7,6 +6,7 @@ from urllib.request import Request, urlopen
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
+from django.template.loader import render_to_string
 from django.utils import timezone
 
 
@@ -68,6 +68,14 @@ def _send_with_zeptomail_api(email: EmailMultiAlternatives) -> int:
         raise RuntimeError("Could not connect to the ZeptoMail API.") from exc
 
 
+HIRING_NOTES = (
+    ("No recruitment fees", "Senzoft never asks candidates to pay for applications, interviews, assessments, background checks, training, job offers or onboarding. No hiring partner is authorized to collect money on our behalf."),
+    ("Hiring partners", "We may work with recruitment agencies or independent hiring partners to find candidates and coordinate interviews. If someone requests payment or claims to guarantee a job, stop and contact our careers team."),
+    ("Selection and offers", "An application, interview or assessment does not guarantee employment. Review the terms, conditions and deadlines in your official offer letter before accepting."),
+    ("Protect your information", "Upload requested documents through the candidate portal. Never share passwords, one-time codes or banking PINs with a recruiter."),
+)
+
+
 def send_transactional_email(
     *,
     recipient: str,
@@ -80,88 +88,40 @@ def send_transactional_email(
     action: tuple[str, str] | None = None,
     reply_to: str = "",
     from_email: str = "",
+    hiring: bool = False,
 ) -> int:
     """Send a personalized, branded transactional email through Django."""
-    safe_heading = escape(heading)
-    safe_message = escape(message).replace("\n", "<br>")
-    safe_name = escape(recipient_name.strip())
-    safe_highlight = escape(highlight.strip())
-    safe_notice = escape(notice.strip()).replace("\n", "<br>")
-    safe_logo_url = escape(settings.EMAIL_LOGO_URL, quote=True)
-    greeting = f"Hello {safe_name}," if safe_name else "Hello,"
-    plain_greeting = f"Hello {recipient_name.strip()}," if safe_name else "Hello,"
-
-    highlight_html = ""
-    if safe_highlight:
-        highlight_html = f"""
-          <div style="margin:24px 0;padding:18px 20px;border:1px solid #ffd1b8;border-radius:12px;background:#fff5ef;text-align:center">
-            <div style="margin-bottom:6px;color:#6b7280;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase">Verification code</div>
-            <div style="color:#13233f;font-size:32px;font-weight:800;letter-spacing:.18em">{safe_highlight}</div>
-          </div>
-        """
-
-    notice_html = ""
-    if safe_notice:
-        notice_html = f"""
-          <div style="margin-top:24px;padding:16px 18px;border-left:4px solid #f56b22;border-radius:8px;background:#fff7ed;color:#7c2d12;font-size:14px;line-height:1.6">
-            <strong style="display:block;margin-bottom:4px;color:#9a3412">Important security notice</strong>
-            {safe_notice}
-          </div>
-        """
-
-    action_html = ""
-    plain_parts = [plain_greeting, heading, message]
+    name = recipient_name.strip()
+    greeting = f"Hello {name}," if name else "Hello,"
+    plain_parts = [greeting, heading, message]
     if action:
-        action_label, action_url = action
-        parsed_url = urlsplit(action_url)
+        parsed_url = urlsplit(action[1])
         if parsed_url.scheme in {"http", "https"} and parsed_url.netloc:
-            plain_parts.append(f"{action_label}: {action_url}")
-            action_html = f"""
-                <p style="margin:24px 0 0">
-                  <a href="{escape(action_url, quote=True)}" style="display:inline-block;padding:12px 20px;border-radius:8px;background:#b83e12;color:#fff;font-size:16px;font-weight:700;text-decoration:none">{escape(action_label)}</a>
-                </p>
-            """
+            plain_parts.append(f"{action[0]}: {action[1]}")
+        else:
+            action = None
     if highlight:
         plain_parts.append(f"Verification code: {highlight}")
     if notice:
         plain_parts.append(f"Important security notice: {notice}")
-    plain_parts.extend([
-        f"Need help? Contact {SUPPORT_EMAIL}.",
-        f"This transactional email was sent by {COMPANY_NAME}.",
-    ])
-    plain_body = "\n\n".join(plain_parts)
 
-    html_body = f"""
-    <!doctype html>
-    <html lang="en">
-      <body style="margin:0;padding:0;background:#f3f6fa;font-family:Arial,Helvetica,sans-serif;color:#13233f">
-        <div style="display:none;max-height:0;overflow:hidden;opacity:0">{safe_heading} from {COMPANY_NAME}</div>
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background:#f3f6fa">
-          <tr><td align="center" style="padding:28px 12px">
-            <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;border:1px solid #e5eaf1;border-radius:16px;background:#ffffff;box-shadow:0 12px 32px rgba(19,35,63,.08)">
-              <tr><td style="padding:28px 32px 22px;border-bottom:1px solid #eef1f5;text-align:center">
-                <img src="{safe_logo_url}" width="280" alt="{COMPANY_NAME}" style="display:block;width:100%;max-width:280px;height:auto;margin:0 auto;border:0">
-                <div style="margin-top:12px;color:#f05620;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase">{COMPANY_NAME}</div>
-              </td></tr>
-              <tr><td style="padding:32px">
-                <p style="margin:0 0 18px;color:#36445d;font-size:16px;line-height:1.6">{greeting}</p>
-                <h1 style="margin:0 0 16px;color:#13233f;font-size:26px;line-height:1.25">{safe_heading}</h1>
-                <div style="color:#36445d;font-size:16px;line-height:1.7">{safe_message}</div>
-                {action_html}
-                {highlight_html}
-                {notice_html}
-                <p style="margin:26px 0 0;color:#566176;font-size:14px;line-height:1.6">Need help? Contact our careers team at <a href="mailto:{SUPPORT_EMAIL}" style="color:#d94f16;font-weight:700;text-decoration:none">{SUPPORT_EMAIL}</a>.</p>
-              </td></tr>
-              <tr><td style="padding:20px 32px;border-top:1px solid #eef1f5;background:#f8fafc;color:#6b7280;font-size:12px;line-height:1.6;text-align:center">
-                This transactional email was sent by <strong>{COMPANY_NAME}</strong>.<br>
-                Please do not forward security codes or confidential recruitment information.
-              </td></tr>
-            </table>
-          </td></tr>
-        </table>
-      </body>
-    </html>
-    """
+    site = settings.FRONTEND_URL.rstrip("/")
+    links = (("Terms of Use", f"{site}/terms-of-use"), ("Privacy Policy", f"{site}/privacy-policy"))
+    if hiring:
+        plain_parts.extend(["Senzoft Careers", "Hiring terms and guidance"])
+        plain_parts.extend(f"{title}\n{body}" for title, body in HIRING_NOTES)
+        plain_parts.append(f"Verify a recruiter or report a payment request at {SUPPORT_EMAIL}.")
+        plain_parts.extend(f"{label}: {url}" for label, url in links)
+    else:
+        plain_parts.append(f"Need help? Contact {SUPPORT_EMAIL}.")
+    plain_parts.append(f"This transactional email was sent by {COMPANY_NAME}.")
+    plain_body = "\n\n".join(plain_parts)
+    html_body = render_to_string("notifications/transactional.html", {
+        "company": COMPANY_NAME, "logo": settings.EMAIL_LOGO_URL, "support": SUPPORT_EMAIL,
+        "heading": heading, "greeting": greeting, "message": message, "action": action,
+        "highlight": highlight.strip(), "notice": notice.strip(), "links": links,
+        "hiring_notes": HIRING_NOTES if hiring else (),
+    })
 
     email = EmailMultiAlternatives(
         subject=subject,
@@ -227,6 +187,7 @@ def send_application_update(*, application, status_label: str, reason: str = "",
     )
     try:
         sent = send_transactional_email(
+            hiring=True,
             recipient=candidate.email,
             recipient_name=candidate.name,
             subject=f"{application.job.title} application update — {status_label}",
@@ -268,6 +229,7 @@ def send_application_submitted(*, application) -> int:
     )
     try:
         sent = send_transactional_email(
+            hiring=True,
             recipient=candidate.email,
             recipient_name=candidate.name,
             subject=f"Application received – {application.job.title}",
@@ -375,6 +337,7 @@ def send_interview_update(*, interview) -> int:
     )
     try:
         sent = send_transactional_email(
+            hiring=True,
             recipient=candidate.email,
             recipient_name=candidate.name,
             subject=f"{heading} — {job_title}",
@@ -407,7 +370,7 @@ def send_document_request_notice(*, application) -> int:
         payload={"title": "Documents requested", "message": message},
     )
     try:
-        sent = send_transactional_email(recipient=application.candidate.email, recipient_name=application.candidate.name, subject=f"Documents requested for {application.job.title}", heading="Please upload your documents", message=message, action=("Upload documents", _candidate_url("documents")))
+        sent = send_transactional_email(hiring=True, recipient=application.candidate.email, recipient_name=application.candidate.name, subject=f"Documents requested for {application.job.title}", heading="Please upload your documents", message=message, action=("Upload documents", _candidate_url("documents")))
         notification.status = Notification.Status.SENT if sent else Notification.Status.FAILED
         notification.sent_at = timezone.now() if sent else None
     except Exception as exc:
@@ -448,7 +411,7 @@ def send_offer_notice(*, offer) -> int:
         payload={"title": "Offer issued", "message": message},
     )
     try:
-        sent = send_transactional_email(recipient=offer.candidate.email, recipient_name=offer.candidate.name, subject=f"{'Revised offer' if revised else 'Offer issued'} for {role}", heading="Your offer is ready to review", message=message, action=("Open Careers portal", portal_url))
+        sent = send_transactional_email(hiring=True, recipient=offer.candidate.email, recipient_name=offer.candidate.name, subject=f"{'Revised offer' if revised else 'Offer issued'} for {role}", heading="Your offer is ready to review", message=message, action=("Open Careers portal", portal_url))
         notification.status = Notification.Status.SENT if sent else Notification.Status.FAILED
         notification.sent_at = timezone.now() if sent else None
     except Exception as exc:
@@ -465,6 +428,7 @@ def send_application_attachment_notice(*, attachment, access_url: str) -> int:
     application = attachment.application
     message = f"The recruitment team added {attachment.title} to your application for {application.job.title}."
     return send_transactional_email(
+        hiring=True,
         recipient=application.candidate.email,
         recipient_name=application.candidate.name,
         subject=f"New application document – {application.job.title}",

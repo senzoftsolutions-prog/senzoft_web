@@ -75,6 +75,7 @@ def notify_document(document):
         message = 'Please provide your photograph and ID-card details through your secure candidate portal.'
     try:
         sent = bool(send_transactional_email(
+            hiring=True,
             recipient=candidate.email, recipient_name=candidate.name,
             subject=f'Senzoft {document.get_kind_display()}', heading=document.get_kind_display(),
             message=message, action=('Open document', _candidate_url(f'hr-documents/{document.id}')),

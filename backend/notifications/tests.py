@@ -38,6 +38,27 @@ class TransactionalEmailTests(TestCase):
         self.assertIn("123456", html)
         self.assertIn("Never share this code.", html)
         self.assertIn("First line<br>Second line", html)
+        self.assertNotIn("Hiring terms and guidance", html)
+        self.assertNotIn("No recruitment fees", mail.outbox[0].body)
+
+    def test_hiring_guidance_in_both_formats_and_safe_content(self):
+        send_transactional_email(
+            recipient="candidate@example.com", recipient_name="Ada <Example>",
+            subject="Your application", heading="Application received",
+            message="Review <details> & next steps.", hiring=True,
+            action=("Open application", "javascript:alert(1)"),
+        )
+        email = mail.outbox[0]
+        html = email.alternatives[0][0]
+        for body in (email.body, html):
+            self.assertIn("No recruitment fees", body)
+            self.assertIn("independent hiring partners", body)
+            self.assertIn("careers@senzoft.com", body)
+            self.assertIn("https://careers.example.com/terms-of-use", body)
+            self.assertIn("https://careers.example.com/privacy-policy", body)
+            self.assertNotIn("javascript:", body)
+        self.assertIn("Ada &lt;Example&gt;", html)
+        self.assertIn("Review &lt;details&gt; &amp; next steps.", html)
 
     @patch("notifications.models.Notification.objects.create")
     def test_scheduled_interview_email_contains_local_time_and_portal_link(self, create_notification):
@@ -59,6 +80,7 @@ class TransactionalEmailTests(TestCase):
         self.assertEqual(send_interview_update(interview=interview), 1)
         email = mail.outbox[0]
         self.assertEqual(email.subject, "Technical interview scheduled — Software Engineer")
+        self.assertIn("No recruitment fees", email.body)
         self.assertIn("Round 3 · Technical interview", email.body)
         self.assertIn("26 Nov 2026 at 01:56 PM IST (UTC+0530)", email.body)
         self.assertIn("Duration: 45 minutes", email.body)
