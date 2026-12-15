@@ -715,7 +715,7 @@ function ProfileEditor({
   onClose: () => void;
   onSaved: (profile: CandidateProfile) => void;
 }) {
-  const dialog = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(profile);
   const { user } = useCandidateAuth();
   const [challenge, setChallenge] = useState("");
@@ -739,37 +739,23 @@ function ProfileEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    dialog.current?.focus();
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-      if (event.key !== "Tab" || !dialog.current) return;
-      const focusable = Array.from(
-        dialog.current.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      );
-      if (!focusable.length) {
-        event.preventDefault();
-        dialog.current.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
+    const modal = dialog.current!;
+    const viewport = window.visualViewport;
+    const fitViewport = () => {
+      if (!viewport || viewport.scale !== 1) return;
+      modal.style.setProperty("--editor-height", `${viewport.height}px`);
+      modal.style.setProperty("--editor-top", `${viewport.offsetTop}px`);
     };
-    document.addEventListener("keydown", key);
+    fitViewport();
+    modal.showModal();
+    viewport?.addEventListener("resize", fitViewport);
+    viewport?.addEventListener("scroll", fitViewport);
     return () => {
-      document.removeEventListener("keydown", key);
-      previouslyFocused?.focus();
+      viewport?.removeEventListener("resize", fitViewport);
+      viewport?.removeEventListener("scroll", fitViewport);
+      modal.close();
     };
-  }, [onClose]);
+  }, []);
   const set = (key: keyof CandidateProfile, value: unknown) =>
     setDraft((current) => ({ ...current, [key]: value }));
   const updateRow = (
@@ -863,39 +849,36 @@ function ProfileEditor({
         dialog.current?.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')?.select();
       } else {
         setError(message);
-        dialog.current?.scrollTo({top: 0});
+        dialog.current?.querySelector("form")?.scrollTo({top: 0});
       }
     } finally {
       setSaving(false);
     }
   };
   return (
-    <div
-      className="candidate-modal-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+    <dialog
+      className="candidate-profile-modal"
+      aria-labelledby="profile-editor-title"
+      ref={dialog}
+      onCancel={onClose}
+      onClick={event => {
+        if (event.target !== event.currentTarget) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right ||
+            event.clientY < rect.top || event.clientY > rect.bottom) onClose();
       }}
     >
-      <div
-        className="candidate-profile-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="profile-editor-title"
-        tabIndex={-1}
-        ref={dialog}
-      >
         <header>
           <div>
             <p className="candidate-kicker">Candidate profile</p>
-            <h2 id="profile-editor-title">Edit personal information</h2>
+            <h2 id="profile-editor-title">Edit profile</h2>
           </div>
           <button type="button" onClick={onClose} aria-label="Close">
             <X />
           </button>
         </header>
-        <p>Fields marked * are required. Read our <Link to="/privacy-policy" target="_blank" rel="noopener" className="underline">privacy policy</Link> before saving.</p>
-        <CandidateForm onSubmitCapture={() => setAttempted(true)} onSubmit={save}>
+        <CandidateForm id="candidate-profile-form" onSubmitCapture={() => setAttempted(true)} onSubmit={save}>
+          <p className="profile-editor-note">Fields marked * are required. Read our <Link to="/privacy-policy" target="_blank" rel="noopener" className="underline">privacy policy</Link> before saving.</p>
           {error && (
             <p className="candidate-form-error" role="alert">
               {error}
@@ -994,7 +977,8 @@ function ProfileEditor({
               />
             ))}
           </EditorSection>
-          <footer>
+        </CandidateForm>
+        <footer>
             <button
               type="button"
               className="candidate-btn secondary"
@@ -1002,13 +986,11 @@ function ProfileEditor({
             >
               Cancel
             </button>
-            <button className="candidate-btn primary" disabled={saving || sending}>
+            <button type="submit" form="candidate-profile-form" className="candidate-btn primary" disabled={saving || sending}>
               {saving ? "Saving…" : "Save profile"}
             </button>
-          </footer>
-        </CandidateForm>
-      </div>
-    </div>
+        </footer>
+    </dialog>
   );
 }
 function EditorSection({

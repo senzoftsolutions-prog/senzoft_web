@@ -2280,50 +2280,84 @@
 .candidate-bgv-panel.disabled {
   opacity: 0.65;
 }
-.candidate-modal-backdrop {
-  position: fixed;
-  z-index: 100;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: rgba(10, 18, 32, 0.64);
-}
+html:has(.candidate-profile-modal[open]) { overflow: hidden; }
 .candidate-profile-modal {
-  width: min(1050px, 100%);
-  max-height: calc(100vh - 40px);
-  overflow: auto;
+  --editor-gap: 24px;
+  --editor-pad: 28px;
+  position: fixed;
+  inset: var(--editor-top, 0px) 0 auto;
+  margin: 0 auto;
+  transform: translateY(var(--editor-gap));
+  width: min(920px, calc(100% - 48px));
+  height: calc(var(--editor-height, 100dvh) - 2 * var(--editor-gap));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
   border-radius: 22px;
+  color: #19243d;
   background: #fff;
-  box-shadow: 0 30px 90px #0005;
+  box-shadow: 0 24px 80px #07163142;
+  overflow: hidden;
 }
-.candidate-profile-modal > header {
-  position: sticky;
-  z-index: 2;
-  top: 0;
+.candidate-profile-modal[open] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+.candidate-profile-modal::backdrop { background: #0c193a99; backdrop-filter: blur(3px); }
+.candidate-profile-modal > header,
+.candidate-profile-modal > footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 25px 32px;
-  background: #fff;
-  border-bottom: 1px solid #e4e7eb;
+  gap: 12px;
+  padding: 16px var(--editor-pad);
 }
-.candidate-profile-modal > header h2 {
-  margin: 4px 0 0;
-  font-size: 1.8rem;
-}
+.candidate-profile-modal > header { justify-content: space-between; border-bottom: 1px solid #e4e9f1; }
+.candidate-profile-modal > header .candidate-kicker { margin: 0; font-size: 11px; }
+.candidate-profile-modal > header h2 { margin: 3px 0 0; font-size: 24px; font-weight: 650; line-height: 1.2; }
 .candidate-profile-modal > header button {
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  flex: none;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: 50%;
-  background: #f0f2f5;
+  background: #f0f3f8;
   cursor: pointer;
 }
-.candidate-profile-modal form {
-  padding: 12px 32px 32px;
+.candidate-profile-modal > form {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 18px;
+  padding: 0 var(--editor-pad) 16px;
+}
+.profile-editor-note { margin: 18px 0 0; font-size: 13px; color: #53627b; }
+.candidate-profile-modal > footer { justify-content: flex-end; border-top: 1px solid #e4e9f1; }
+.candidate-profile-modal .candidate-editor-section h3 { font-size: 17px; font-weight: 650; }
+.candidate-profile-modal .candidate-checkbox-field input[type=checkbox] {
+  flex: 0 0 20px; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: #d8580c;
+}
+.candidate-profile-modal :is(label, input, select, textarea, .candidate-contact-email) { min-width: 0; overflow-wrap: anywhere; }
+.candidate-profile-modal .candidate-editor-section:last-child { border-bottom: none; }
+@media (max-width: 780px), (max-height: 500px) {
+  .candidate-profile-modal {
+    --editor-gap: 0px;
+    --editor-pad: 16px;
+    width: 100%;
+    border-radius: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .candidate-profile-modal > header, .candidate-profile-modal > footer { padding-block: 10px; }
+  .candidate-profile-modal > header h2 { font-size: 21px; }
+  .candidate-profile-modal > footer .candidate-btn { flex: 1; padding-inline: 8px; min-height: 44px; }
+  .candidate-profile-modal form :is(input, textarea, select):not([type=checkbox]) { font-size: 16px; min-height: 44px; }
+  .candidate-profile-modal :is(.candidate-editor-grid, .candidate-history-editor) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-height: 500px) {
+  .candidate-profile-modal > header .candidate-kicker { display: none; }
+  .candidate-profile-modal > header, .candidate-profile-modal > footer { padding-block: 4px; }
 }
 .candidate-editor-section {
   padding: 24px 0;
@@ -2460,18 +2494,11 @@
   .candidate-application-row { gap: .75rem; padding: 1rem; }
   .candidate-application-row > div:last-child { justify-items: start; }
   .candidate-event-row { gap: .7rem; padding: .9rem; }
-  .candidate-profile-modal { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top)); border-radius: 1rem 1rem 0 0; }
-  .candidate-modal-backdrop { align-items: end; padding: 0; padding-top: env(safe-area-inset-top); }
-  .candidate-profile-modal > header { padding: 1rem; }
-  .candidate-profile-modal > header h2 { font-size: 1.35rem; }
-  .candidate-profile-modal form { padding: .25rem 1rem 1rem; }
   .candidate-editor-section { padding: 1rem 0; }
   .candidate-editor-grid,
   .candidate-history-editor { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
   .candidate-editor-grid .wide,
   .candidate-history-editor .wide { grid-column: auto; }
-  .candidate-profile-modal footer { bottom: calc(-1rem - env(safe-area-inset-bottom)); margin: 1rem -1rem calc(-1rem - env(safe-area-inset-bottom)); padding: .8rem 1rem max(.8rem, env(safe-area-inset-bottom)); }
-  .candidate-profile-modal footer .candidate-btn { flex: 1; }
   .candidate-editor-grid input,
   .candidate-editor-grid textarea,
   .candidate-history-editor input,
@@ -2597,17 +2624,6 @@
   gap: 10px;
   margin-top: 14px;
 }
-.candidate-profile-modal footer {
-  position: sticky;
-  bottom: -32px;
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin: 25px -32px -32px;
-  padding: 20px 32px;
-  background: #fff;
-  border-top: 1px solid #e4e7eb;
-}
 @media (max-width: 780px) {
   .candidate-portal-topbar {
     padding: 0 16px;
@@ -2669,11 +2685,7 @@
     align-items: flex-start;
     flex-direction: column;
   }
-  .candidate-profile-modal > header,
-  .candidate-profile-modal form {
-    padding-left: 20px;
-    padding-right: 20px;
-  }
+
 }
 @media (max-width: 480px) {
   .candidate-user > span {
@@ -3996,18 +4008,11 @@
   .candidate-application-row { gap: .75rem; padding: 1rem; }
   .candidate-application-row > div:last-child { justify-items: start; }
   .candidate-event-row { gap: .7rem; padding: .9rem; }
-  .candidate-profile-modal { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top)); border-radius: 1rem 1rem 0 0; }
-  .candidate-modal-backdrop { align-items: end; padding: 0; padding-top: env(safe-area-inset-top); }
-  .candidate-profile-modal > header { padding: 1rem; }
-  .candidate-profile-modal > header h2 { font-size: 1.35rem; }
-  .candidate-profile-modal form { padding: .25rem 1rem 1rem; }
   .candidate-editor-section { padding: 1rem 0; }
   .candidate-editor-grid,
   .candidate-history-editor { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
   .candidate-editor-grid .wide,
   .candidate-history-editor .wide { grid-column: auto; }
-  .candidate-profile-modal footer { bottom: calc(-1rem - env(safe-area-inset-bottom)); margin: 1rem -1rem calc(-1rem - env(safe-area-inset-bottom)); padding: .8rem 1rem max(.8rem, env(safe-area-inset-bottom)); }
-  .candidate-profile-modal footer .candidate-btn { flex: 1; }
   .candidate-editor-grid input,
   .candidate-editor-grid textarea,
   .candidate-history-editor input,
