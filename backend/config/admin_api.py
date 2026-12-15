@@ -38,6 +38,12 @@ INTERVIEW_ROLES = ("SUPER_ADMIN",)
 HR_ROLES = ("SUPER_ADMIN",)
 
 
+def assessment_configuration(job):
+    from applications.assessment import QUESTION_COUNT, assessment_level
+    return {"level": assessment_level(job), "question_count": QUESTION_COUNT,
+            "interview_format": "ONLINE", "human_review_required": True}
+
+
 class ProtectedModelViewSet(viewsets.ModelViewSet):
     permission_classes = [HasModuleRole]
     allowed_roles = RECRUITMENT_ROLES
@@ -153,18 +159,46 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         serializer = TransitionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         target_status = serializer.validated_data["status"]
+        invite = serializer.validated_data["invite_assessment"]
+        assessment = None
+        if invite and target_status != Application.Status.TALENT_REVIEW:
+            raise serializers.ValidationError({"status": "Assessments can only be attached to a review."})
         message = serializer.validated_data.get("message")
         reason = serializer.validated_data.get("reason", "")
         try:
             with transaction.atomic():
                 application = Application.objects.select_for_update().get(pk=application.pk)
+                if target_status == Application.Status.JOINED and application.current_status != Application.Status.JOINING_PROCESS:
+                    raise serializers.ValidationError({"status": "Start the joining process before marking a candidate as hired."})
+                if invite:
+                    now = timezone.now()
+                    tests = application.interviews.filter(interview_type=Interview.Type.ONLINE_ASSESSMENT)
+                    tests.filter(status__in=["CREATED", "READY", "SCHEDULED", "IN_PROGRESS"], expires_at__lte=now).update(status=Interview.Status.EXPIRED)
+                    if tests.filter(status__in=["CREATED", "READY", "SCHEDULED", "IN_PROGRESS", "COMPLETED"]).exists():
+                        raise serializers.ValidationError({"invite_assessment": "An assessment is already open or completed. Refresh the application to see it."})
+                    assessment = Interview.objects.create(
+                        application=application, interview_type=Interview.Type.ONLINE_ASSESSMENT,
+                        status=Interview.Status.SCHEDULED, scheduled_at=now,
+                        expires_at=now + timedelta(days=settings.AI_INTERVIEW_EXPIRY_DAYS),
+                        notes=message or "", configuration=assessment_configuration(application.job),
+                    )
                 history = application.transition_to(target_status, request.user, message or reason, allow_any=True)
+                if target_status in Application.TERMINAL:
+                    application.interviews.filter(
+                        interview_type=Interview.Type.ONLINE_ASSESSMENT,
+                        status__in=["CREATED", "READY", "SCHEDULED", "IN_PROGRESS"],
+                    ).update(status=Interview.Status.CANCELLED, updated_at=timezone.now())
         except DjangoValidationError as exc:
             raise serializers.ValidationError({"status": exc.messages}) from exc
         write_audit(actor=request.user, action="APPLICATION_STATUS_CHANGED", entity="Application", entity_id=application.public_id, metadata={"status": application.current_status})
-        email_sent = bool(send_application_update(
-            application=application, status_label=application.get_current_status_display(), reason=reason, message=message,
-        ))
+        if assessment:
+            write_audit(actor=request.user, action="INTERVIEW_SCHEDULED", entity="Interview", entity_id=assessment.public_id,
+                        metadata={"application_id": application.public_id, "type": assessment.interview_type})
+            email_sent = bool(send_interview_update(interview=assessment))
+        else:
+            email_sent = bool(send_application_update(
+                application=application, status_label=application.get_current_status_display(), reason=reason, message=message,
+            ))
         if application.current_status in (Application.Status.SELECTED, Application.Status.DOCUMENTS_REQUESTED):
             bgv, created = BackgroundVerification.objects.get_or_create(
                 application=application,
@@ -181,6 +215,7 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
             **self.get_serializer(application).data,
             "email_sent": email_sent,
             "status_changed_at": history.timestamp,
+            "assessment": InterviewAdminSummarySerializer(assessment).data if assessment else None,
         })
 
     @action(detail=True, methods=("post",), url_path="schedule-interview")
@@ -208,6 +243,10 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
         try:
             with transaction.atomic():
                 application = Application.objects.select_for_update().get(pk=application.pk)
+                if is_assessment:
+                    application.interviews.filter(
+                        interview_type=interview_type, status__in=active_statuses, expires_at__lte=timezone.now()
+                    ).update(status=Interview.Status.EXPIRED, updated_at=timezone.now())
                 if application.interviews.filter(interview_type=interview_type, status__in=active_statuses).exists():
                     raise serializers.ValidationError({"interview_type": "An active interview of this type already exists."})
                 round_number = application.interviews.exclude(
@@ -237,14 +276,7 @@ class ApplicationAdminViewSet(ProtectedModelViewSet):
                     "contact_phone": submitted.validated_data.get("contact_phone", ""),
                 }
                 if is_assessment:
-                    from applications.assessment import QUESTION_COUNT, assessment_level
-
-                    configuration = {
-                        "level": assessment_level(application.job),
-                        "question_count": QUESTION_COUNT,
-                        "interview_format": "ONLINE",
-                        "human_review_required": True,
-                    }
+                    configuration = assessment_configuration(application.job)
                 elif interview_type == Interview.Type.AI_SCREENING:
                     configuration = {
                         "round": 1,

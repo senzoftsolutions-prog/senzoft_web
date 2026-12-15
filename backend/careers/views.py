@@ -2,7 +2,7 @@ from .completion import application_fields, missing_application_fields
 import logging
 import os
 from django.conf import settings
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework import generics, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
@@ -310,14 +310,19 @@ class CandidateDashboardView(APIView):
         profile = request.user.candidate_profile
         applications = Application.objects.filter(candidate=profile)
         latest = with_application_details(applications, candidate_visible=True).order_by("-updated_at").first()
-        next_interview = Interview.objects.filter(application__candidate=profile, status__in=[Interview.Status.CREATED, Interview.Status.READY, Interview.Status.SCHEDULED], scheduled_at__gte=timezone.now()).select_related("application__job").order_by("scheduled_at").first()
+        now = timezone.now()
+        upcoming = Interview.objects.filter(application__candidate=profile).filter(
+            Q(scheduled_at__gte=now, status__in=["CREATED", "READY", "SCHEDULED"]) |
+            Q(interview_type=Interview.Type.ONLINE_ASSESSMENT, status__in=["CREATED", "READY", "SCHEDULED", "IN_PROGRESS"])
+        ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).exclude(application__current_status__in=Application.TERMINAL)
+        next_interview = upcoming.select_related("application__job").order_by("scheduled_at").first()
         bgv = BackgroundVerification.objects.filter(candidate=profile).select_related("application__job").order_by("-updated_at").first()
         profile_values = application_fields(profile)
         completed = sum(profile_values.values())
         return Response({
             "profile_completion": round(completed / len(profile_values) * 100),
             "active_applications": applications.exclude(current_status__in=Application.TERMINAL).count(),
-            "upcoming_interviews": Interview.objects.filter(application__candidate=profile, status=Interview.Status.SCHEDULED, scheduled_at__gte=timezone.now()).count(),
+            "upcoming_interviews": upcoming.count(),
             "pending_documents": Document.objects.filter(candidate=profile, upload_status__in=[Document.UploadStatus.PENDING, Document.UploadStatus.REJECTED]).count(),
             "unread_notifications": Notification.objects.filter(candidate=profile, read_at__isnull=True).count(),
             "latest_application": ApplicationSerializer(latest).data if latest else None,

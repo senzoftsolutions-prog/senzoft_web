@@ -1,3 +1,4 @@
+import { HiringProgress } from "../../components/HiringProgress";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, CalendarClock, ExternalLink, Files, UserRound } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -79,7 +80,8 @@ export default function AdminApplicationDetailPage() {
   const [draftError, setDraftError] = useState("");
   const [loadingDraft, setLoadingDraft] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
-  const [statusOutcome, setStatusOutcome] = useState<{ status: string; emailSent: boolean; at: string } | null>(null);
+  const [inviteTest, setInviteTest] = useState(false);
+  const [statusOutcome, setStatusOutcome] = useState<{ status: string; emailSent: boolean; assessment: boolean; at: string } | null>(null);
   const statusEditorRef = useRef<HTMLElement>(null);
   const interviewPlanningRef = useRef<HTMLElement>(null);
   const [documentsOpen, setDocumentsOpen] = useState(() => window.location.hash === "#application-documents");
@@ -144,6 +146,11 @@ export default function AdminApplicationDetailPage() {
     return () => { active = false; };
   }, [id, next]);
 
+  const test = interviews.find(entry => entry.interview_type === "ONLINE_ASSESSMENT" && (
+    entry.status === "COMPLETED" || (["CREATED", "READY", "SCHEDULED", "IN_PROGRESS"].includes(entry.status)
+      && (!entry.expires_at || Date.parse(entry.expires_at) > Date.now()))));
+  const sendTest = next === "TALENT_REVIEW" && inviteTest && !test;
+
   function selectStatus(status: string) {
     if (updatingStatus || scheduling) return;
     const scheduleType = shortlistInterviewTypes[status];
@@ -154,6 +161,7 @@ export default function AdminApplicationDetailPage() {
     setStatusOutcome(null);
     setDraftError("");
     setStatusMessage("");
+    setInviteTest(status === "TALENT_REVIEW" && /developer|software|frontend|backend|full.stack|programmer/i.test(item?.job_title || ""));
     setLoadingDraft(!scheduleType);
     setNext(status);
     if (scheduleType) {
@@ -169,11 +177,13 @@ export default function AdminApplicationDetailPage() {
     setUpdatingStatus(true);
     setDraftError("");
     try {
-      const updated = await runAdminAction<AdminApplication & { email_sent: boolean; status_changed_at: string }>(
-        "applications", id, "transition", { status: next, message: statusMessage.trim() },
+      const updated = await runAdminAction<AdminApplication & { email_sent: boolean; status_changed_at: string; assessment?: AdminInterview }>(
+        "applications", id, "transition", { status: next, message: statusMessage.trim(), invite_assessment: sendTest },
       );
       setItem(updated);
-      setStatusOutcome({ status: updated.current_status, emailSent: updated.email_sent, at: updated.status_changed_at });
+      const assessment = updated.assessment;
+      if (assessment) setInterviews(rows => [assessment, ...rows]);
+      setStatusOutcome({ assessment: Boolean(assessment), status: updated.current_status, emailSent: updated.email_sent, at: updated.status_changed_at });
       setNext(null);
     } catch (reason) {
       setDraftError(reason instanceof Error ? reason.message : "Unable to update this application.");
@@ -246,7 +256,7 @@ export default function AdminApplicationDetailPage() {
   };
 
   return (
-    <div className="admin-page">
+    <div className="admin-page hiring-workspace">
       <header className="admin-page-header">
         <div>
           <Link className="admin-back" to="/admin/applications"><ArrowLeft /> Applications</Link>
@@ -260,15 +270,20 @@ export default function AdminApplicationDetailPage() {
       <AdminState loading={loading} error={error} empty={!item} onRetry={load}>
         {item && (
           <div className="admin-detail-grid">
+            <HiringProgress status={item.current_status} />
             <section className="admin-card admin-card-full admin-hiring-next">
               <div>
                 <span className="admin-kicker">Hiring workflow</span>
-                <h2>Next step</h2>
-                {recommended ? <p>Move this application to {label(recommended).toLowerCase()}.</p> :
+                <h2>{item.current_status === "TALENT_REVIEW" && test ? "Online assessment" : "Next step"}</h2>
+                {item.current_status === "TALENT_REVIEW" && test ?
+                  <p>{test.status === "COMPLETED" ? "Answers are ready for recruiter review." : "Waiting for the candidate to submit their answers."}</p> :
+                  recommended ? <p>Move this application to {label(recommended).toLowerCase()}.</p> :
                   workflowLink ? <p>{workflowLink[1]} for this application.</p> :
                   <p>{item.current_status === "OFFER_ISSUED" ? "Waiting for the candidate’s offer decision." : "Current status: " + label(item.current_status)}</p>}
               </div>
-              {recommended && <button type="button" className="admin-btn admin-btn-primary" onClick={() => selectStatus(recommended)}>{label(recommended)}</button>}
+              {item.current_status === "TALENT_REVIEW" && test ?
+                <Link className="admin-btn admin-btn-primary" to={`/admin/interviews/${test.id}`}>{test.status === "COMPLETED" ? "Review answers" : "View assessment"}</Link>
+                : recommended && <button type="button" className="admin-btn admin-btn-primary" onClick={() => selectStatus(recommended)}>{label(recommended)}</button>}
               {workflowLink && <a className="admin-btn admin-btn-primary" href={`#${workflowLink[0]}`}>{workflowLink[1]}</a>}
               <nav className="admin-hiring-links" aria-label="Application sections">
                 <a href="#interview-planning">Schedule</a>
@@ -298,9 +313,9 @@ export default function AdminApplicationDetailPage() {
                 {Boolean(snapshot.permanent_address) && <div><dt>Permanent address</dt><dd>{showSnapshotValue(snapshot.permanent_address)}</dd></div>}
               </dl>
               <div className="admin-candidate-review-results">
-                <h3>Quick result options</h3>
+                <h3>Hiring decision</h3>
                 <div className="admin-inline-actions">
-                  {quickResultStatuses.map((option) => (
+                  {quickResultStatuses.filter(option => option.value !== "JOINED" || item.current_status === "JOINING_PROCESS").map((option) => (
                     <button type="button" key={option.value} className={`admin-btn ${option.value === next ? "admin-btn-primary" : "admin-btn-secondary"}`} aria-pressed={option.value === next} disabled={updatingStatus || scheduling || option.value === item.current_status} onClick={() => selectStatus(option.value)}>{option.quickLabel ?? option.label}</button>
                   ))}
                 </div>
@@ -309,7 +324,7 @@ export default function AdminApplicationDetailPage() {
                 <label className="admin-status-select">Application status
                   <select disabled={updatingStatus || scheduling} value={resultStatuses.some((option) => option.value === (next ?? item.current_status)) ? (next ?? item.current_status) : ""} onChange={(event) => event.target.value === item.current_status ? setNext(null) : selectStatus(event.target.value)}>
                     <option hidden disabled value="">{label(item.current_status)}</option>
-                    {resultStatuses.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    {resultStatuses.map((option) => <option key={option.value} disabled={option.value === "JOINED" && item.current_status !== "JOINING_PROCESS"} value={option.value}>{option.label}</option>)}
                   </select>
                 </label>
                 <Link to={`/admin/candidates/${item.candidate_id}`}>Full profile</Link>
@@ -319,17 +334,24 @@ export default function AdminApplicationDetailPage() {
             {((next && !shortlistPending) || statusOutcome) && <section id="status-update" ref={statusEditorRef} tabIndex={-1} className="admin-card admin-card-full">
               <div className="admin-card-header"><h2>{next ? `Update status to ${resultStatuses.find((option) => option.value === next)?.label ?? label(next)}` : "Status update"}</h2></div>
               {statusOutcome && <p className={statusOutcome.emailSent ? "admin-form-success" : "admin-form-error"} role="status">
-                Status updated to {label(statusOutcome.status)} on {formatHistoryDate(statusOutcome.at)}. {statusOutcome.emailSent ? "Email sent to the candidate." : "Email could not be sent. The status change and message were saved."}
+                {statusOutcome.assessment && "Assessment available in the candidate portal. "}Status updated to {label(statusOutcome.status)} on {formatHistoryDate(statusOutcome.at)}. {statusOutcome.emailSent ? "Email sent to the candidate." : "Email could not be sent. The status change and message were saved."}
               </p>}
               {next && <form className="admin-form admin-status-editor" onSubmit={(event) => void updateStatus(event)}>
                 <p>To {item.candidate_email}</p>
+                {next === "TALENT_REVIEW" && (test ?
+                  <p>An assessment is already attached to this application.</p> :
+                  <label className="hiring-test-option">
+                    <input type="checkbox" checked={inviteTest} disabled={updatingStatus} onChange={event => setInviteTest(event.target.checked)} />
+                    <span><strong>Include software development assessment</strong>
+                    <small>The 30-question test opens immediately. The invitation includes your message and a link to the test.</small></span>
+                  </label>)}
                 <label>Candidate email message
                   <textarea rows={5} maxLength={2000} required disabled={loadingDraft || updatingStatus} value={statusMessage} onChange={(event) => setStatusMessage(event.target.value)} placeholder={loadingDraft ? "Loading default message..." : "Write a message to the candidate"} />
                 </label>
                 {draftError && <p className="admin-form-error" role="alert">{draftError}</p>}
                 <div className="admin-inline-actions">
                   <button type="button" className="admin-btn admin-btn-secondary" disabled={updatingStatus} onClick={() => setNext(null)}>Cancel</button>
-                  <button type="submit" className="admin-btn admin-btn-primary" disabled={loadingDraft || updatingStatus || scheduling || !statusMessage.trim()}>{updatingStatus ? "Saving..." : "Save status and send email"}</button>
+                  <button type="submit" className="admin-btn admin-btn-primary" disabled={loadingDraft || updatingStatus || scheduling || !statusMessage.trim()}>{updatingStatus ? "Saving..." : sendTest ? "Save and send assessment" : "Save status and send email"}</button>
                 </div>
               </form>}
             </section>}

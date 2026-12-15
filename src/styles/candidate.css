@@ -4237,3 +4237,17 @@ html:has(.candidate-profile-modal[open]) { overflow: hidden; }
 @media(max-width:480px) {
   .profile-guide footer .candidate-btn { flex:1 0 auto; padding-inline:10px; }
 }
+
+.candidate-event-sections .candidate-event-row { border: 1px solid #dce4ee; border-radius: 15px; padding: 20px; background: white; }
+.candidate-event-sections .candidate-event-row > div { min-width: 0; overflow-wrap: anywhere; }
+.candidate-event-sections .candidate-event-row > svg { color: #c5470c; }
+.candidate-test-action { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+.candidate-test-action .candidate-btn.primary { display: inline-flex; width: fit-content; align-items: center; min-height: 44px; font-size: 14px; background: #bd440a; color: #fff; }
+.candidate-test-action span { font-size: 13px; color: #48617b; }
+.candidate-current-update { border-left: 4px solid #ec6729; }
+@media (max-width: 560px) {
+  .candidate-event-sections .candidate-event-row { padding: 14px; grid-template-columns: minmax(0,1fr); }
+  .candidate-event-sections .candidate-event-row > svg { display: none; }
+  .candidate-event-sections .candidate-event-row > :is(.candidate-status,time) { grid-column: 1; }
+  .candidate-test-action .candidate-btn.primary { width: 100%; }
+}

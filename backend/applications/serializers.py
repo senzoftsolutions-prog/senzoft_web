@@ -197,6 +197,7 @@ class ApplicationAdminSerializer(serializers.ModelSerializer):
 
 
 class TransitionSerializer(serializers.Serializer):
+    invite_assessment = serializers.BooleanField(default=False)
     status = serializers.ChoiceField(choices=Application.Status.choices)
     reason = serializers.CharField(required=False, allow_blank=True, max_length=2000)
     message = serializers.CharField(required=False, max_length=2000)
@@ -325,7 +326,7 @@ class InterviewAdminSummarySerializer(InterviewAdminSerializer):
     class Meta(InterviewAdminSerializer.Meta):
         fields = (
             "id", "application_id", "candidate_id", "candidate_name", "job_id", "job_title",
-            "interview_type", "status", "scheduled_at", "interviewer_name", "configuration",
+            "interview_type", "status", "scheduled_at", "expires_at", "interviewer_name", "configuration",
         )
 
 

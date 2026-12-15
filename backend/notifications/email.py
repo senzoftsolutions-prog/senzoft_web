@@ -371,7 +371,7 @@ def send_interview_update(*, interview) -> int:
         notification_type="INTERVIEW_STATUS_CHANGED",
         channel=Notification.Channel.EMAIL,
         recipient=candidate.email,
-        payload={"title": f"{heading} — {job_title}", "message": message, "interview_id": interview.public_id, "status": interview.status},
+        payload={"title": f"{heading} — {job_title}", "message": message, "interview_id": interview.public_id, "interview_type": interview.interview_type, "status": interview.status},
     )
     try:
         sent = send_transactional_email(

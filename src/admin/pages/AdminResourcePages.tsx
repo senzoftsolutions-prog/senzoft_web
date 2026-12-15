@@ -208,7 +208,7 @@ function InterviewReview({ row }: { row: Row }) {
       <section className="admin-card admin-card-full">
         <div className="admin-card-header">
           <div>
-            <span className="admin-kicker">Human review required</span>
+            <span className="admin-kicker">{row.status === "COMPLETED" ? "Ready for review" : "Candidate activity"}</span>
             <h2>{isAssessment ? "Online assessment" : "First-round screening summary"}</h2>
           </div>
           <StatusBadge value={String(row.status ?? "")} />
@@ -232,6 +232,10 @@ function InterviewReview({ row }: { row: Row }) {
             <dt>Role</dt>
             <dd>{show(row.job_title)}</dd>
           </div>
+          {isAssessment ? <>
+            <div><dt>Answers saved</dt><dd>{responses.length} of {String((row.configuration as {question_count?:number})?.question_count ?? 30)}</dd></div>
+            <div><dt>Application</dt><dd><Link className="admin-table-link" to={`/admin/applications/${row.application_id}`}>Review application</Link></dd></div>
+          </> : <>
           <div>
             <dt>Interview type</dt>
             <dd>{show(row.interview_type)}</dd>
@@ -240,6 +244,7 @@ function InterviewReview({ row }: { row: Row }) {
             <dt>Recommendation</dt>
             <dd>{show(result.decision || "HUMAN_REVIEW_REQUIRED")}</dd>
           </div>
+          </>}
           {!isAssessment && <div className="admin-field-wide">
             <dt>AI summary</dt>
             <dd>
@@ -284,7 +289,7 @@ function InterviewReview({ row }: { row: Row }) {
           )}
         </div>
       </section>
-      <section className="admin-card admin-card-full">
+      {!isAssessment && <section className="admin-card admin-card-full">
         <div className="admin-card-header">
           <h2>Integrity signals</h2>
           <span>{events.length} events</span>
@@ -293,7 +298,7 @@ function InterviewReview({ row }: { row: Row }) {
           Signals require context and are never proof of misconduct or an
           automatic decision.
         </p>
-      </section>
+      </section>}
     </div>
   );
 }

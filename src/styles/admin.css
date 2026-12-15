@@ -413,3 +413,58 @@
 @media (max-width: 540px) {
   .admin-status-history li { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Recruitment workspace */
+.hiring-workspace .hiring-progress { margin: 0; }
+.hiring-workspace .admin-card, .admin-interview-review .admin-card,
+.hiring-list .admin-table-wrap {
+  border: 1px solid #dce4ef;
+  box-shadow: 0 5px 20px #13294906;
+  border-radius: 16px;
+  min-width: 0;
+}
+.hiring-workspace .admin-hiring-next {
+  background: linear-gradient(110deg,#102039,#203b5e);
+  color: white;
+  border: 0;
+  padding: 22px 26px 12px;
+}
+.hiring-workspace .admin-hiring-next h2 { font-size: 22px; color: white; font-weight: 650; }
+.hiring-workspace .admin-hiring-next .admin-kicker { color: #ffb683; }
+.hiring-workspace .admin-hiring-next p { color: #dce7f8; font-size: 14px; }
+.hiring-workspace .admin-hiring-links { border-color: #ffffff30; gap: 4px 24px; }
+.hiring-workspace .admin-hiring-links a { color: #fff; font-size: 13px; }
+.hiring-workspace .admin-hiring-links a:hover { text-decoration: underline; }
+.hiring-workspace .admin-candidate-review-results { border-top: 1px solid #e0e7f0; padding-top: 18px; }
+.hiring-workspace .admin-candidate-review-results .admin-btn { border-radius: 9px; }
+.hiring-workspace .admin-status-editor .hiring-test-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  background: #f5f8fd;
+  border-radius: 12px;
+  border: 1px solid #d8e2ef;
+  cursor: pointer;
+}
+.hiring-workspace .admin-status-editor .hiring-test-option input {
+  width: 19px; height: 19px; min-height: 0; margin: 2px 0 0; flex: none; accent-color: #c4490a;
+}
+.hiring-test-option small { display: block; margin-top: 5px; font-weight: 400; color: #475c76; line-height: 1.5; }
+.hiring-workspace .admin-interview-notice { border-radius: 12px; background: #f6f8fc; padding: 16px; }
+.hiring-workspace .admin-interview-notice strong { font-size: 15px; color: #182944; }
+.hiring-workspace .admin-interview-notice p { font-size: 13px; color: #54647b; }
+.hiring-list .hiring-count { background: #edf3fb; color: #29476b; border-radius: 20px; padding: 8px 15px; font-size: 13px; }
+.hiring-list .admin-table tbody tr:hover { background: #f7faff; }
+.hiring-list .admin-table-link, .admin-interview-review .admin-table-link { color: #b7410c; font-weight: 650; }
+.admin-interview-review .admin-answer-list article { border: 1px solid #dce4ef; border-radius: 14px; padding: 20px; overflow-wrap: anywhere; }
+.admin-interview-review .admin-answer-list h3 { font-size: 17px; line-height: 1.55; margin: 8px 0 14px; }
+.admin-interview-review .admin-answer-list blockquote { margin: 0; padding: 16px; color: #233751; background: #f4f7fb; border-radius: 10px; line-height: 1.65; white-space: pre-wrap; }
+@media(max-width: 680px) {
+  .hiring-workspace .admin-hiring-next { padding: 18px 16px 10px; }
+  .hiring-workspace .admin-hiring-links { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .hiring-workspace .admin-candidate-review-results .admin-inline-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .hiring-workspace .admin-candidate-review-results .admin-btn { white-space: normal; min-height: 44px; }
+  .hiring-workspace .admin-status-editor .admin-btn { width: 100%; }
+  .hiring-workspace .admin-form :is(input,textarea,select) { font-size: 16px; }
+}

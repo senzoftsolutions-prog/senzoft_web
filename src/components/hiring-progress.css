@@ -1,0 +1,34 @@
+.hiring-progress {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  padding: 18px 22px;
+  margin: 0 0 18px;
+  list-style: none;
+  gap: 7px;
+  background: #fff;
+  border: 1px solid #dde5ef;
+  border-radius: 16px;
+  grid-column: 1 / -1;
+}
+.hiring-progress li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: #64748b;
+  border-top: 4px solid #e6ebf2;
+  padding-top: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.hiring-progress li span { font-size: 11px; font-variant-numeric: tabular-nums; }
+.hiring-progress li.reached { color: #16654e; border-color: #249477; }
+.hiring-progress li[aria-current] { color: #af400a; border-color: #f36a21; }
+@media (max-width: 1050px) {
+  .hiring-progress { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 14px; row-gap: 14px; }
+  .hiring-progress li { font-size: 12px; padding-top: 6px; }
+  .hiring-progress li span { display: none; }
+}
+@media (max-width: 420px) {
+  .hiring-progress { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

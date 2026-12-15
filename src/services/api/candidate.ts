@@ -98,6 +98,7 @@ export type CandidateInterview = {
   candidate_name: string;
   interview_type: string;
   status: string;
+  expires_at?: string | null;
   scheduled_at: string | null;
   started_at: string | null;
   completed_at: string | null;
@@ -179,6 +180,7 @@ export type CandidateJoining = {
   department: string;
 };
 export type CandidateNotification = {
+  assessment_id?: string | null;
   id: string;
   application_id: string | null;
   notification_type: string;

@@ -1,3 +1,4 @@
+import { HiringProgress } from "../../components/HiringProgress";
 import { ProfileChecklist } from "../ProfileGuide";
 import { useCandidateAuth } from "../CandidateAuth";
 import { CandidateForm } from "./CandidateForm";
@@ -273,8 +274,7 @@ export function CandidateDashboardPage() {
                 {dashboard.data.next_interview ? (
                   <>
                     <h2>
-                      {label(dashboard.data.next_interview.interview_type)}{" "}
-                      interview
+                      {dashboard.data.next_interview.interview_type === "ONLINE_ASSESSMENT" ? "Online assessment" : `${label(dashboard.data.next_interview.interview_type)} interview`}
                     </h2>
                     <p>{dashboard.data.next_interview.job_title}</p>
                     <strong>
@@ -282,9 +282,9 @@ export function CandidateDashboardPage() {
                     </strong>
                     <Link
                       className="candidate-text-link"
-                      to={`/candidate/interviews/${dashboard.data.next_interview.id}`}
+                      to={`/candidate/${dashboard.data.next_interview.interview_type === "ONLINE_ASSESSMENT" ? "assessments" : "interviews"}/${dashboard.data.next_interview.id}`}
                     >
-                      View interview <ArrowRight />
+                      {dashboard.data.next_interview.interview_type === "ONLINE_ASSESSMENT" ? "Open assessment" : "View interview"} <ArrowRight />
                     </Link>
                   </>
                 ) : (
@@ -412,6 +412,19 @@ export function CandidateApplicationsPage() {
   );
 }
 
+function AssessmentAction({ interview }: { interview: CandidateInterview }) {
+  if (interview.status === "COMPLETED") return <span>Submitted for recruiter review</span>;
+  if (interview.expires_at && Date.parse(interview.expires_at) <= Date.now()) return <span>Assessment closed</span>;
+  if (!["SCHEDULED", "READY", "CREATED", "IN_PROGRESS"].includes(interview.status)) return null;
+  const upcoming = interview.scheduled_at && Date.parse(interview.scheduled_at) > Date.now();
+  return <div className="candidate-test-action">
+    {interview.expires_at && <span>Submit by {formatDate(interview.expires_at)}</span>}
+    <Link className="candidate-btn primary" to={`/candidate/assessments/${interview.id}`}>
+      {upcoming ? "View assessment" : interview.status === "IN_PROGRESS" ? "Resume assessment" : "Start assessment"} <ArrowRight size={16}/>
+    </Link>
+  </div>;
+}
+
 export function CandidateEventsPage() {
   const state = useLoad(async () => {
     const [interviews, offers, joining] = await Promise.all([
@@ -436,7 +449,7 @@ export function CandidateEventsPage() {
         {state.data && (
           <div className="candidate-event-sections">
             <section>
-              <h2>Interviews</h2>
+              <h2>Assessments and interviews</h2>
               {state.data.interviews.length ? (
                 state.data.interviews.map((item) => (
                   <article
@@ -460,6 +473,7 @@ export function CandidateEventsPage() {
                       </>}
                       {typeof item.configuration?.contact_person === "string" && item.configuration.contact_person && <span>Contact: {item.configuration.contact_person}{item.configuration.contact_phone ? ` · ${String(item.configuration.contact_phone)}` : ""}</span>}
                       {item.instructions && <span>{item.instructions}</span>}
+                      {item.interview_type === "ONLINE_ASSESSMENT" && <AssessmentAction interview={item} />}
                       {!["AI_SCREENING", "ONLINE_ASSESSMENT"].includes(item.interview_type) && item.scheduled_at && <button className="candidate-btn secondary candidate-interview-action" onClick={() => window.open(candidateCalendarUrl(item), "_blank", "noopener,noreferrer")}>Add to Google Calendar</button>}
                     </div>
                     <CandidateStatus value={item.status} />
@@ -1473,6 +1487,7 @@ export function CandidateApplicationDetailPage() {
       <CandidateState {...state} empty={!state.data} onRetry={state.load}>
         {state.data && (
           <>
+            <HiringProgress status={state.data.current_status} />
             <article className="candidate-card candidate-current-update">
               <div>
                 <p className="candidate-kicker">Current status</p>
@@ -1547,7 +1562,7 @@ export function CandidateApplicationDetailPage() {
                         )}
                         {typeof configuration?.contact_person === "string" && <p>Contact {configuration.contact_person}{configuration.contact_phone ? ` · ${String(configuration.contact_phone)}` : ""}</p>}
                         {interview.instructions && <p className="candidate-interview-instructions">{interview.instructions}</p>}
-                        {isAssessment && <Link className="candidate-btn primary" to={`/candidate/assessments/${interview.id}`}>Open online assessment</Link>}
+                        {isAssessment && <AssessmentAction interview={interview} />}
                         {(meetingLink || calendarUrl) && (
                           <div className="candidate-interview-actions">
                             {meetingLink && <a className="candidate-btn primary" href={meetingLink} target="_blank" rel="noreferrer">{faceToFace ? "Open location" : "Open meeting"}</a>}
@@ -1813,8 +1828,9 @@ export function CandidateNotificationsPage() {
                     <h2>{item.title}</h2>
                     <p>{item.message || label(item.notification_type)}</p>
                     {(item.application_id || !item.is_read) && <div className="candidate-update-actions">
+                      {item.assessment_id && <Link className="candidate-btn primary" to={`/candidate/assessments/${item.assessment_id}`}>Open assessment</Link>}
                       {item.application_id && <Link className="candidate-btn secondary" to={`/candidate/applications/${item.application_id}`}>View application</Link>}
-                      {!item.is_read && <button type="button" className="candidate-btn secondary" disabled={Boolean(pending)} onClick={() => void mark(item)}>{pending === item.id ? "Saving?" : "Mark as read"}</button>}
+                      {!item.is_read && <button type="button" className="candidate-btn secondary" disabled={Boolean(pending)} onClick={() => void mark(item)}>{pending === item.id ? "Saving..." : "Mark as read"}</button>}
                     </div>}
                   </div>
                 </article>

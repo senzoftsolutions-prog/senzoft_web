@@ -138,6 +138,7 @@ export type AdminInterview = {
   job_title: string;
   interview_type: string;
   status: string;
+  expires_at?: string | null;
   scheduled_at: string | null;
   interviewer_name: string | null;
   result: Record<string, unknown>;

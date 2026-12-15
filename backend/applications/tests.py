@@ -474,6 +474,35 @@ class RecruitmentFoundationTests(TestCase):
         self.assertFalse(saved.data["email_sent"])
         self.assertEqual(saved.data["current_status"], "APPLIED")
 
+    @patch("notifications.email.send_transactional_email", return_value=1)
+    def test_review_invites_once_and_keeps_active_assessment_visible(self, send):
+        application = Application.objects.create(candidate=self.candidate, job=self.job)
+        admin = APIClient()
+        admin.force_authenticate(self.superadmin)
+        url = f"/api/v1/admin/applications/{application.public_id}/transition/"
+        payload = {"status": "TALENT_REVIEW", "invite_assessment": True, "message": "Please complete this assessment."}
+        response = admin.post(url, payload, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["current_status"], "TALENT_REVIEW")
+        assessment = response.data["assessment"]
+        from notifications.serializers import NotificationSerializer
+        notice = Notification.objects.get(application=application)
+        self.assertEqual(NotificationSerializer(notice).data["assessment_id"], assessment["id"])
+        self.assertTrue(send.call_args.kwargs["action"][1].endswith("/assessments/" + assessment["id"]))
+        self.assertEqual(admin.post(url, payload, format="json").status_code, 400)
+        self.assertEqual(application.interviews.count(), 1)
+        send.assert_called_once()
+        candidate = APIClient()
+        candidate.force_authenticate(self.candidate_user)
+        dashboard = "/api/v1/candidates/me/dashboard/"
+        self.assertEqual(candidate.get(dashboard).data["next_interview"]["id"], assessment["id"])
+        started = candidate.post(f"/api/v1/candidates/me/interviews/{assessment['id']}/start/", {"consent": True}, format="json")
+        self.assertEqual(started.status_code, 200, started.data)
+        self.assertEqual(len(started.data["questions"]), 30)
+        self.assertEqual(candidate.get(dashboard).data["next_interview"]["status"], "IN_PROGRESS")
+        application.interviews.update(expires_at=timezone.now() - timedelta(minutes=1))
+        self.assertIsNone(candidate.get(dashboard).data["next_interview"])
+
     def test_admin_transition_endpoint_and_unauthorized_transition(self):
         application = Application.objects.create(candidate=self.candidate, job=self.job)
         client = APIClient()
@@ -578,6 +607,7 @@ class RecruitmentFoundationTests(TestCase):
         self.assertIn("questions", detail.data)
 
     @patch("applications.views.storage_client")
+    @patch.dict("os.environ", {"BLOB_READ_WRITE_TOKEN": ""})
     def test_bgv_documents_are_hidden_until_requested_and_can_be_uploaded(self, storage_client):
         application = Application.objects.create(candidate=self.candidate, job=self.job)
         bgv = BackgroundVerification.objects.create(candidate=self.candidate, application=application)
@@ -601,6 +631,7 @@ class RecruitmentFoundationTests(TestCase):
 
     @patch("applications.views.missing_storage_configuration", return_value=[])
     @patch("applications.views.storage_client")
+    @patch.dict("os.environ", {"BLOB_READ_WRITE_TOKEN": ""})
     def test_candidate_resume_upload_request_and_completion(self, storage_client, _missing_storage):
         storage = MagicMock()
         storage.generate_presigned_post.return_value = {"url": "https://storage.example/upload", "fields": {"key": "test"}}
@@ -657,6 +688,7 @@ class RecruitmentFoundationTests(TestCase):
         self.assertEqual(denied.status_code, 404)
 
     @patch("applications.views.missing_storage_configuration", return_value=["AWS_ACCESS_KEY_ID"])
+    @patch.dict("os.environ", {"BLOB_READ_WRITE_TOKEN": ""})
     def test_local_private_resume_fallback_upload_and_signed_download(self, _missing_storage):
         client = APIClient()
         client.force_authenticate(self.candidate_user)
@@ -840,8 +872,15 @@ class RecruitmentFoundationTests(TestCase):
         started = client.post(f"/api/v1/candidates/me/interviews/{interview.public_id}/start/", {"consent": True}, format="json")
         self.assertEqual(started.status_code, 200)
         self.assertEqual(started.data["status"], Interview.Status.IN_PROGRESS)
-        self.assertEqual(started.data["questions"][0]["metadata"]["provider"], "native")
-        for question in started.data["questions"][:2]:
+        gate = started.data["questions"][0]
+        self.assertEqual(gate["metadata"]["screening_gate"], "role_experience")
+        base = f"/api/v1/candidates/me/interviews/{interview.public_id}/"
+        selected = client.post(base + "responses/", {"question_id": gate["id"], "transcript": "YES"}, format="json")
+        self.assertEqual(selected.status_code, 201, selected.data)
+        questions = client.get(base + "session/").data["questions"][1:]
+        self.assertGreaterEqual(len(questions), 2)
+        self.assertEqual(questions[0]["metadata"]["provider"], "native")
+        for question in questions[:2]:
             response = client.post(f"/api/v1/candidates/me/interviews/{interview.public_id}/responses/", {"question_id": question["id"], "transcript": "I solved a production problem by measuring the issue, collaborating with the team, and validating the result with monitoring."}, format="json")
             self.assertEqual(response.status_code, 201)
         event = client.post(f"/api/v1/candidates/me/interviews/{interview.public_id}/integrity-events/", {"event_type": "TAB_HIDDEN", "severity": "WARNING"}, format="json")
@@ -863,7 +902,7 @@ class RecruitmentFoundationTests(TestCase):
         self.assertEqual(denied.status_code, 400)
         started = client.post(f"/api/v1/candidates/me/interviews/{interview.public_id}/start/", {"consent": True}, format="json")
         question_id = started.data["questions"][0]["id"]
-        payload = {"question_id": question_id, "transcript": "A sufficiently detailed answer for deterministic evaluation and review."}
+        payload = {"question_id": question_id, "transcript": "NO"}
         self.assertEqual(client.post(f"/api/v1/candidates/me/interviews/{interview.public_id}/responses/", payload, format="json").status_code, 201)
         self.assertEqual(client.post(f"/api/v1/candidates/me/interviews/{interview.public_id}/responses/", payload, format="json").status_code, 409)
         other = User.objects.create_user(username="interview-other", email="interview-other@example.com", password="safe-test-password")
