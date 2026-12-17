@@ -19,7 +19,7 @@ const today = () => {
 };
 
 const fields = [
-  ["name", "Full name"], ["aadhaar_last4", "Aadhaar last four digits"],
+  ["name", "Full name"], ["aadhaar_number", "Aadhaar number (12 digits)"],
   ["role", "Designation"], ["department", "Department"],
   ["offer_date", "Offer date", "date"], ["joining_date", "Joining date", "date"],
   ["annual_ctc", "Annual CTC (₹)", "number"], ["manager", "Reporting to"],
@@ -106,7 +106,11 @@ function OfferWorkspace({ id }: { id?: string }) {
         if (existing && existing.status !== "DRAFT" && !editable) { setIssued(existing); return; }
         if (existing?.letter_terms.compensation) {
           if (editable) setVersion(existing.letter_terms.revision ?? 1);
-          setDraft(existing.letter_terms as OfferLetterData);
+          const terms = existing.letter_terms as OfferLetterData;
+          const aadhaar_number = terms.aadhaar_number ??
+            (await getAdminRecord<AdminCandidate>("candidates", application.candidate_id)).aadhaar_number;
+          if (ignore) return;
+          setDraft({ ...terms, aadhaar_number, aadhaar_last4: undefined });
           setContact({ email: existing.letter_terms.email ?? "", phone: existing.letter_terms.phone ?? "" });
           setSaved(true);
           return;
@@ -119,7 +123,7 @@ function OfferWorkspace({ id }: { id?: string }) {
         setContact({ email: candidate.email, phone: candidate.phone });
         setDraft({
           email: candidate.email, phone: candidate.phone,
-          salutation: "", consultancy: "Direct", name: application.candidate_name, aadhaar_last4: candidate.aadhaar_number.replace(/\D/g, "").slice(-4),
+          salutation: "", consultancy: "Direct", name: application.candidate_name, aadhaar_number: candidate.aadhaar_number.replace(/\D/g, ""),
           address: [candidate.address_line1, candidate.address_line2, candidate.city, candidate.state, candidate.postal_code].filter(Boolean).join(", "),
           role: job.title, department: job.department, reference: "",
           offer_date: today(), joining_date: "", annual_ctc: "", pf: "uncapped", esi: "outside",
@@ -139,8 +143,8 @@ function OfferWorkspace({ id }: { id?: string }) {
   useEffect(() => {
     if (!id || !draft || issued || !draft.joining_date || Number(draft.annual_ctc) < 12 ||
         !draft.reference.startsWith(referencePrefix) || !/^\d{3}$/.test(draft.reference.slice(referencePrefix.length)) ||
-        fields.some(([key]) => key !== "aadhaar_last4" && !draft[key].trim()) ||
-        (draft.aadhaar_last4 && draft.aadhaar_last4.length !== 4)) return;
+        fields.some(([key]) => key !== "aadhaar_number" && !draft[key].trim()) ||
+        (draft.aadhaar_number && draft.aadhaar_number.length !== 12)) return;
     let ignore = false;
     const timer = window.setTimeout(() => {
       void runAdminAction<OfferLetterData & { review_message?: string }>("applications", id, "preview-offer", { ...draft, revise_version: version })
@@ -186,9 +190,9 @@ function OfferWorkspace({ id }: { id?: string }) {
   const renderField = ([key, label, type]: readonly [typeof fields[number][0], string, string?]) => (
     <label key={key} className={key === "role" ? "offer-span" : undefined}>{label}<input type={type || "text"} value={draft?.[key] ?? ""} disabled={issuing}
           min={key === "annual_ctc" ? 12 : key === "joining_date" ? draft?.offer_date : undefined}
-          step={key === "annual_ctc" ? "0.01" : undefined} maxLength={key === "aadhaar_last4" ? 4 : undefined}
-          inputMode={key === "aadhaar_last4" ? "numeric" : undefined}
-          onChange={event => update(key, key === "aadhaar_last4" ? event.target.value.replace(/\D/g, "").slice(0, 4) : event.target.value)} /></label>
+          step={key === "annual_ctc" ? "0.01" : undefined} maxLength={key === "aadhaar_number" ? 14 : undefined}
+          inputMode={key === "aadhaar_number" ? "numeric" : undefined}
+          onChange={event => update(key, key === "aadhaar_number" ? event.target.value.replace(/\D/g, "").slice(0, 12) : event.target.value)} /></label>
   );
 
   return <section className={draft && !issued ? "offer-workspace offer-workspace-editing" : "offer-workspace"}>
@@ -255,7 +259,7 @@ function OfferWorkspace({ id }: { id?: string }) {
       </section>
       <section className="offer-preview-pane" aria-label="Live offer letter preview">
         <div className="offer-preview-heading"><h2>Live preview</h2><span>10-page offer letter · Scroll to review</span></div>
-        <TemplateOfferLetter downloadSlot={downloadSlot} letter={preview ?? draft} draft={!preview} />
+        <TemplateOfferLetter downloadSlot={downloadSlot} letter={preview ?? (draft.aadhaar_number?.length === 12 ? draft : { ...draft, aadhaar_number: "" })} draft={!preview} />
       </section>
     </div>}
   </section>;

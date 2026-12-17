@@ -89,6 +89,24 @@ class HRDocumentWorkflowTests(TestCase):
             self.assertNotIn('Archa',''.join(page.get_text() for page in pdf))
             self.assertIn('Annexure A',pdf[2].get_text())
 
+    def test_offer_recipient_identity_block(self):
+        draft = dict(self.letter, aadhaar_number='123456789012', phone='+919000000000',
+                     address='203 Example Road, Pallavaram, Chennai, Tamil Nadu - 600032')
+        url = '/api/v1/offer-document/'
+        response = self.admin.post(url, {'draft': True, 'letter': draft}, format='json')
+        self.assertEqual(response.status_code, 200)
+        with pymupdf.open(stream=b64decode(response.data['pdf']), filetype='pdf') as pdf:
+            text = ' '.join(pdf[0].get_text().split())
+            self.assertIn('Email: employee@example.com | Mobile: +919000000000 Aadhaar: 1234 5678 9012 Subject:', text)
+            spans = [span for block in pdf[0].get_text('dict')['blocks'] for line in block.get('lines', [])
+                     for span in line['spans'] if 'Email:' in span['text'] or 'Aadhaar:' in span['text']]
+            self.assertGreaterEqual(len(spans), 2)
+            for span in spans:
+                self.assertGreater(span['size'], 9)
+                self.assertNotIn('Times', span['font'])
+        draft['aadhaar_number'] = '1234'
+        self.assertEqual(self.admin.post(url, {'draft': True, 'letter': draft}, format='json').status_code, 400)
+
     def test_ctc_alone_calculates_without_offer_details(self):
         response = self.admin.post('/api/v1/offer-compensation/', {'annual_ctc':'450000'}, format='json')
         self.assertEqual(response.status_code, 200, response.data)

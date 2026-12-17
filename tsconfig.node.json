@@ -1,4 +1,4 @@
 {
   "compilerOptions": { "target": "ES2022", "composite": true, "noEmit": true, "skipLibCheck": true, "module": "ESNext", "moduleResolution": "Bundler", "allowImportingTsExtensions": true },
-  "include": ["vite.config.ts", "playwright.config.ts", "src/seo/seo.ts", "src/content/company.ts"]
+  "include": ["vite.config.ts", "playwright.config.ts", "src/seo/seo.ts", "src/content/company.ts", "src/seo/staticPages.ts", "src/content/content.ts", "src/content/industryExpansion.ts", "src/content/insights.ts", "src/content/platform.ts", "src/content/solutions.ts", "src/content/legal.ts", "src/types/**/*.ts"]
 }

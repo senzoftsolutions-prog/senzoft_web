@@ -57,6 +57,7 @@ class OfferTermsSerializer(CompensationSerializer):
     name = serializers.CharField(max_length=160)
     email = serializers.EmailField(required=False, allow_blank=True)
     phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
+    aadhaar_number = serializers.RegexField(r'^[0-9]{12}$', required=False, allow_blank=True)
     aadhaar_last4 = serializers.RegexField(r'^[0-9]{4}$', required=False, allow_blank=True)
     address = serializers.CharField(max_length=500, allow_blank=True)
     role = serializers.CharField(max_length=160)

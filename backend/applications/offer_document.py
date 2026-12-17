@@ -98,7 +98,7 @@ def document_values(letter, signed_name=""):
         "acceptance": f"I, {letter['name']}, acknowledge that I have read, understood and accepted the terms of this Offer Letter and Annexures A to G, including confidentiality, return of Company property, the minimum service period, notice period and POSH policy, subject to applicable law.",
         "joining_confirmation": f"I accept the offer of employment and confirm my joining on {joining}.",
         "signature": f"Candidate Signature: {signed_name}",
-        "notes": "\n".join(filter(None, [f"Aadhaar ending: {letter['aadhaar_last4']}" if letter.get('aadhaar_last4') else '', letter.get('notes', '')])),
+        "notes": "\n".join(filter(None, [f"Aadhaar ending: {letter['aadhaar_last4']}" if letter.get('aadhaar_last4') and not letter.get('aadhaar_number') else '', letter.get('notes', '')])),
     }
     basis = {"capped": "the ₹25,000 contribution ceiling", "uncapped": "full applicable wages", "exempt": "employee exemption from PF coverage"}[letter["pf"]]
     if letter.get("compensation", {}).get("structure") in {"ctc_less_employer_pf", "ctc_less_employer_pf_and_gratuity"}:
@@ -219,11 +219,14 @@ def render_opening(page, letter, values):
     page.apply_redactions(images=0, graphics=0)
     offered = date.fromisoformat(letter["offer_date"]).strftime("%d %B %Y") if letter.get("offer_date") else "Pending"
     name = escape(letter.get("name") or "Candidate")
+    digits = letter.get("aadhaar_number", "")
+    aadhaar = " ".join(digits[i:i+4] for i in range(0, 12, 4)) if len(digits) == 12 and digits.isdigit() else ""
     address = escape(letter.get("address", "")).replace("\n", "<br>")
     content = f"""
         <div style="text-align:right;font-weight:bold">Ref No.: {escape(letter.get('reference') or 'Pending')}<br>Date: {offered}</div>
         <p>{escape(letter.get('salutation', ''))} {name}<br>{address}{"<br>" if address else ""}
-        <span style="font-size:10pt">{escape(values['contact'])}</span></p>
+        <span style="font-size:12pt">{escape(values['contact'])}
+        {f"<br>Aadhaar: {aadhaar}" if aadhaar else ""}</span></p>
         <p>Subject: Offer of Employment</p>
         <p>Dear <b>{name},</b></p>
         <p>We are pleased to offer you employment with Senzoft Software Solutions Private Limited as
@@ -233,7 +236,7 @@ def render_opening(page, letter, values):
         <p>Your appointment shall be governed by the following terms and conditions:</p>
         <b style="font-size:16pt">1. Position</b>"""
     spare, _ = page.insert_htmlbox((28, 111, 567, 361), content, scale_low=.70,
-        css="body {margin:0;font-family:serif;font-size:13pt;line-height:1.38} p {margin:11pt 0}")
+        css="body {margin:0;font-family:Arial,sans-serif;font-size:12pt;line-height:1.22} p {margin:8pt 0}")
     if spare < 0:
         raise serializers.ValidationError({"address": "Shorten the candidate details to fit the first page."})
 

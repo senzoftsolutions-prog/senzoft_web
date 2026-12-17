@@ -1,3 +1,4 @@
+import { BRAND_PAGE_METADATA } from "../seo/seo";
 import { useMemo, useState } from "react";
 import { ArrowUpRight, Clock3, Search } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -20,7 +21,7 @@ export default function InsightsPage() {
   );
   return (
     <>
-      <Seo title="Insights | SENZOFT" description="Practical perspectives on AI, modernization, cloud, digital experience and engineering quality." />
+      <Seo {...BRAND_PAGE_METADATA.insights} />
       <PageHero eyebrow="What we think" title="Ideas for making technology useful." description="Explore practical perspectives from the questions that shape strategy, engineering and responsible transformation." />
       <section className="section bg-brand-cream">
         <div className="container-shell editorial-grid">

@@ -1,3 +1,4 @@
+import { BRAND_PAGE_METADATA } from "../seo/seo";
 import { useMemo, useState } from "react";
 import { ArrowUpRight, Search } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
@@ -46,9 +47,7 @@ const Card = ({
 export function TechnologyPage() {
   return (
     <>
-      <Seo
-        title="Technology | SENZOFT"
-        description="Technology that enables better business outcomes."
+      <Seo {...BRAND_PAGE_METADATA.technology}
       />
       <PageHero
         eyebrow="Technology"
@@ -471,9 +470,7 @@ export function CaseStudiesPage() {
   ];
   return (
     <>
-      <Seo
-        title="Case Studies | SENZOFT"
-        description="Explore SENZOFT reference engagements and verified delivery evidence."
+      <Seo {...BRAND_PAGE_METADATA.caseStudies}
       />
       <PageHero
         eyebrow="Case studies"

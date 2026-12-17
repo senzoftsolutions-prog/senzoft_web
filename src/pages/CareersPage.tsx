@@ -1,3 +1,4 @@
+import { BRAND_PAGE_METADATA } from "../seo/seo";
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Reveal } from "../components/ui/Reveal";
@@ -40,7 +41,7 @@ const values = ["Curiosity in every question", "Ownership of the outcome", "Lear
 export default function CareersPage() {
   return (
     <>
-      <Seo title="Careers at Senzoft | Build What Comes Next" description="Explore life, growth and career opportunities at Senzoft." />
+      <Seo {...BRAND_PAGE_METADATA.careers} />
 
       <section className="career-editorial-hero" aria-labelledby="career-title">
         <div className="career-editorial-hero-copy">

@@ -3,7 +3,7 @@ import { TemplateOfferLetter } from "./TemplateOfferLetter";
 
 export type OfferTerms = {
   email?: string; phone?: string;
-  salutation?: string; consultancy?: string; name: string; aadhaar_last4: string; address: string; role: string; department: string;
+  salutation?: string; consultancy?: string; name: string; aadhaar_number?: string; aadhaar_last4?: string; address: string; role: string; department: string;
   reference: string; offer_date: string; joining_date: string; annual_ctc: string;
   pf: "capped" | "uncapped" | "exempt"; esi: "outside" | "covered" | "employee-exempt"; manager: string;
   workplace: string; arrangement: string; notes: string;

@@ -1,3 +1,4 @@
+import { BRAND_PAGE_METADATA } from "../seo/seo";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
@@ -148,9 +149,7 @@ export function PublicJobOpeningsPage() {
   };
   return (
     <>
-      <Seo
-        title="Open Positions | SENZOFT Careers"
-        description="Explore current published career opportunities at SENZOFT."
+      <Seo {...BRAND_PAGE_METADATA.openings}
       />
       <header className="career-api-hero">
         <div className="container-shell career-api-hero-inner">

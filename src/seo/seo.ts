@@ -2,9 +2,16 @@ import { companyAddress, companyEmail, companyGoogleProfile, companyLegalName, c
 
 export const SITE_URL = "https://www.senzoft.com";
 export const SITE_NAME = "SENZOFT";
-export const HOME_TITLE = companyLegalName;
-export const HOME_DESCRIPTION = `${companyLegalName} is a Chennai-based company providing software engineering, technology consulting, cloud, data and managed IT services.`;
+export const HOME_TITLE = "Senzoft Software Solutions | IT Services in Chennai";
+export const HOME_DESCRIPTION = `${companyLegalName} builds custom software and provides cloud, data engineering, IT consulting and managed services in Chennai, India.`;
 export const BRAND_PAGE_METADATA = {
+  services: { title: "Software Engineering, Cloud and IT Services | SENZOFT", description: "Explore Senzoft services for custom software development, application modernization, cloud infrastructure, data engineering and managed IT." },
+  industries: { title: "Industries We Serve | SENZOFT", description: "Explore how Senzoft adapts software, cloud and data services to the workflows, customer needs and regulations of different industries." },
+  careers: { title: "Careers at Senzoft | Technology Jobs and Internships", description: "Browse open positions at Senzoft, learn about our teams and explore career paths for graduates, interns and experienced professionals." },
+  openings: { title: "Current Job Openings | SENZOFT Careers", description: "Find current job openings at Senzoft. Review role requirements, experience and locations, then apply online." },
+  insights: { title: "Software Engineering, Cloud and AI Insights | SENZOFT", description: "Read practical perspectives from Senzoft on AI adoption, application modernization, cloud infrastructure and software quality." },
+  technology: { title: "Technology and Engineering Platforms | SENZOFT", description: "Explore the technologies Senzoft uses to build applications, modernize infrastructure and manage data." },
+  caseStudies: { title: "Technology Case Studies | SENZOFT", description: "Explore Senzoft case studies covering business challenges, technology choices and delivery outcomes." },
   about: {
     title: `About ${companyLegalName}`,
     description: `Learn how ${companyLegalName} delivers technology consulting, software engineering and managed IT services from Chennai.`,
